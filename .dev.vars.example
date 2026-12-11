@@ -1,0 +1,4 @@
+# Variables locales para pruebas con `wrangler dev` (no subir `.dev.vars` a Git).
+FINANZAS_PASSWORD=reemplazar-por-contrasena-segura
+FINANZAS_SESSION_SECRET=reemplazar-por-clave-aleatoria-de-64-caracteres-hex
+# FINANZAS_SESSION_TTL_SECONDS=28800

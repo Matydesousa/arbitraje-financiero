@@ -1,0 +1,85 @@
+---
+import '@fontsource-variable/manrope';
+import '../styles/shell.css';
+import '../styles/finanzas.css';
+import { getFinanzasCopy } from '../lib/finanzas/i18n';
+import { dashboardPath, loginPath, type Locale } from '../lib/routes';
+
+interface Props {
+  locale: Locale;
+  dashboard?: boolean;
+}
+
+const { locale, dashboard = false } = Astro.props;
+const t = getFinanzasCopy(locale);
+const languagePath = dashboard ? dashboardPath : loginPath;
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0b1426" />
+    <title>{t.mainTitle}</title>
+    <meta name="description" content={t.pageDescription} />
+  </head>
+  <body>
+    <a class="skip-link" href="#contenido">
+      {t.skipToContent}
+    </a>
+    <header class="site-header">
+      <a class="brand" href={languagePath(locale)}>
+        {t.mainTitle}
+      </a>
+      {dashboard && (
+        <nav class="fin-top-nav" aria-label={t.navAria}>
+          <button
+            type="button"
+            class="fin-nav-btn"
+            data-fin-section="mercado"
+            aria-current="page"
+          >
+            {t.sectionMarket}
+          </button>
+          <button
+            type="button"
+            class="fin-nav-btn"
+            data-fin-section="entidades"
+          >
+            {t.sectionEntities}
+          </button>
+          <button
+            type="button"
+            class="fin-nav-btn"
+            data-fin-section="historico"
+          >
+            {t.sectionHistory}
+          </button>
+        </nav>
+      )}
+      <div class="language-switch" role="group" aria-label={t.languageLabel}>
+        <a
+          href={languagePath('es')}
+          lang="es"
+          hreflang="es"
+          aria-label="Español"
+          aria-current={locale === 'es' ? 'page' : undefined}
+        >
+          ES
+        </a>
+        <a
+          href={languagePath('en')}
+          lang="en"
+          hreflang="en"
+          aria-label="English"
+          aria-current={locale === 'en' ? 'page' : undefined}
+        >
+          EN
+        </a>
+      </div>
+    </header>
+    <slot />
+  </body>
+</html>

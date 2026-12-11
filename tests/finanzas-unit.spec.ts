@@ -1,0 +1,2532 @@
+import { test, expect } from '@playwright/test';
+import {
+  applyNetworkOverrideToOpportunity,
+  bucketVolumeUsdt,
+  computeArbitrageOpportunities,
+  evaluateBuenosAiresMarketStatus,
+  evaluateSingleArbitrageRoute,
+  resolveCryptoTransfer,
+  sortCryptoQuotes,
+  sortOfficialUsdQuotes,
+} from '../src/lib/finanzas/arbitrage';
+import {
+  mergeUsdtFeesSources,
+  normalizeNetworkId,
+  parseBitgetUsdtChains,
+  parseCriptoYaUsdcFees,
+  parseCriptoYaUsdtFees,
+  parseFeeNumber,
+  parseKucoinUsdtChains,
+} from '../src/lib/finanzas/networks';
+import {
+  applyOfficialUsdUserOverrides,
+  classifyQuoteTier,
+  discoverSubscriptionPlans,
+  enrichOfficialUsdQuote,
+} from '../src/lib/finanzas/official-usd-rules';
+import {
+  buildRegulatoryRules,
+  filterEntities,
+  mergeLiveEntityCatalog,
+  resolvePrimaryRowLimits,
+} from '../src/lib/finanzas/entities-catalog';
+import {
+  formatArs,
+  formatBuenosAiresDateTime,
+  formatPct,
+  parseArgentineNumber,
+  parseDecimalInput,
+} from '../src/lib/finanzas/format';
+import {
+  appendStatsSampleAndRollup,
+  buildMarketStatisticsSnapshot,
+  buildStatsSampleFromMarket,
+  toBuenosAiresDateKey,
+  type StatsLiveState,
+} from '../src/lib/finanzas/history';
+import { computeHotEntitiesRanking } from '../src/lib/finanzas/hot-ranking';
+import {
+  applyLocalArP2pUsdSanitization,
+  parseBinanceP2pLocalUsdPrice,
+} from '../src/lib/finanzas/p2p-usd';
+import {
+  buildCallMeBotUrl,
+  computeProfitTier,
+  evaluateSubscriberAlert,
+  isCallMeBotResponseOk,
+  maskApiKey,
+  maskWhatsappPhone,
+  normalizeCallMeBotApiKey,
+  normalizeWhatsappPhone,
+  toPublicAlertSubscriber,
+} from '../src/lib/finanzas/alerts';
+import type {
+  ArbitrageOpportunity,
+  CryptoQuote,
+  MarketSnapshot,
+  OfficialUsdQuote,
+  UsdtFeesMap,
+  WhatsappAlertSubscriber,
+} from '../src/lib/finanzas/types';
+import {
+  addAlertSubscriber,
+  deleteAlertSubscriber,
+  dispatchWhatsappAlertsForSnapshot,
+  getWhatsappAlertsPayload,
+  sendTestAlertToSubscriber,
+  updateAlertSubscriber,
+} from '../worker/alerts-service';
+import type { KVNamespaceLike, WorkerEnv } from '../worker/env';
+import {
+  buildClearSessionCookie,
+  buildSessionCookie,
+  createSessionToken,
+  isAuthConfigured,
+  isSameOriginRequest,
+  verifyPassword,
+  verifySessionToken,
+} from '../worker/auth';
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  recordFailedLogin,
+  resetRateLimitStoreForTests,
+} from '../worker/rate-limit';
+
+function makeBank(overrides: Partial<OfficialUsdQuote> = {}): OfficialUsdQuote {
+  return {
+    slug: 'brubank',
+    name: 'Brubank',
+    ask: 1630,
+    bid: 1600,
+    isBank: true,
+    is24x7: true,
+    hours: null,
+    hoursLabel: '24/7',
+    marketStatus: 'open',
+    lastSeenAt: '2026-12-04T15:00:00.000Z',
+    ageSeconds: 20,
+    isStale: false,
+    url: 'https://www.brubank.com/',
+    ...overrides,
+  };
+}
+
+function makeCrypto(overrides: Partial<CryptoQuote> = {}): CryptoQuote {
+  return {
+    slug: 'fiwind',
+    name: 'Fiwind',
+    ask: 1.055,
+    totalAsk: 1.06,
+    bid: 1.045,
+    totalBid: 1.04,
+    time: 1796399000,
+    ageSeconds: 15,
+    isStale: false,
+    isAging: false,
+    hasLiquidity: true,
+    usdDepositMethod: 'cbu_ar',
+    arsWithdrawMethod: 'cvu_cbu',
+    url: 'https://www.fiwind.io/',
+    ...overrides,
+  };
+}
+
+test('motor de arbitraje: calcula circuito ARS → USD → USDT → ARS sin doble comisión', () => {
+  const bank = makeBank({ slug: 'icbc', name: 'ICBC', ask: 1600 });
+  const fiwindUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    ask: 1.05,
+    totalAsk: 1.06,
+  });
+  const fiwindArs = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    bid: 1760,
+    totalBid: 1750,
+  });
+  const letsbitArs = makeCrypto({
+    slug: 'letsbit',
+    name: "Let'sBit",
+    bid: 1755,
+    totalBid: 1755,
+  });
+  const fees: UsdtFeesMap = {
+    fiwind: {
+      POLYGON: { withdraw: 0.5, time: 1796399000 },
+      TRON: { withdraw: 3, time: 1796399000 },
+    },
+    letsbit: {
+      POLYGON: { withdraw: 0.5, time: 1796399000 },
+      TRON: { withdraw: 2, time: 1796399000 },
+    },
+  };
+
+  const results = computeArbitrageOpportunities({
+    officialUsd: [bank],
+    usdtUsd: [fiwindUsd],
+    usdtArs: [fiwindArs, letsbitArs],
+    usdtFees: fees,
+    options: { capitalArs: 1_600_000 },
+  });
+
+  expect(results).toHaveLength(2);
+
+  const samePlatform = results.find((r) => r.sellUsdt.slug === 'fiwind')!;
+  expect(samePlatform.usdAcquired).toBeCloseTo(1000, 6);
+  expect(samePlatform.usdtAcquiredGross).toBeCloseTo(1000 / 1.06, 6);
+  expect(samePlatform.withdrawFeeUsdt).toBe(0);
+  expect(samePlatform.additionalCostsArs).toBe(0);
+  expect(samePlatform.finalArs).toBeCloseTo((1000 / 1.06) * 1750, 2);
+  expect(samePlatform.cryptoTransferType).toBe('same_platform');
+
+  const crossPlatform = results.find((r) => r.sellUsdt.slug === 'letsbit')!;
+  expect(crossPlatform.cryptoTransferType).toBe('onchain');
+  expect(crossPlatform.transferNetwork).toBe('POLYGON');
+  expect(crossPlatform.withdrawFeeUsdt).toBe(0.5);
+  expect(crossPlatform.usdtNet).toBeCloseTo(1000 / 1.06 - 0.5, 6);
+  expect(crossPlatform.additionalCostsArs).toBeCloseTo(0.5 * 1755, 2);
+  expect(crossPlatform.finalArs).toBeCloseTo((1000 / 1.06 - 0.5) * 1755, 2);
+  // Debe estar ordenado por rentabilidad descendente.
+  expect(results[0].profitPct).toBeGreaterThanOrEqual(results[1].profitPct);
+});
+
+test('motor de arbitraje: detecta transferencias internas, excluye sin liquidez y filtra plataformas', () => {
+  const bank1 = makeBank({ slug: 'brubank', name: 'Brubank', ask: 1620 });
+  const bank2 = makeBank({
+    slug: 'banco-nacion',
+    name: 'Banco Nación',
+    ask: 1600,
+    is24x7: false,
+    marketStatus: 'closed',
+    hoursLabel: '10:00–17:00 ART',
+  });
+  const staleBank = makeBank({
+    slug: 'banco-stale',
+    name: 'Banco Viejo',
+    ask: 1500,
+    isStale: true,
+  });
+
+  const buyInternal = makeCrypto({
+    slug: 'lemoncash',
+    name: 'Lemon Cash',
+    totalAsk: 1.05,
+    usdDepositMethod: 'cbu_ar',
+  });
+  const sellInternal = makeCrypto({
+    slug: 'lemoncashp2p',
+    name: 'Lemon P2P',
+    totalBid: 1750,
+    arsWithdrawMethod: 'p2p',
+  });
+  const noLiquidity = makeCrypto({
+    slug: 'okexp2p',
+    name: 'OKX P2P',
+    totalAsk: 0,
+    hasLiquidity: false,
+    usdDepositMethod: 'p2p',
+  });
+
+  const transfer = resolveCryptoTransfer('lemoncash', 'lemoncashp2p', {});
+  expect(transfer).toMatchObject({
+    type: 'internal',
+    network: 'Interna',
+    feeUsdt: 0,
+    compatible: true,
+  });
+
+  const operableOnly = computeArbitrageOpportunities({
+    officialUsd: [bank1, bank2, staleBank],
+    usdtUsd: [buyInternal, noLiquidity],
+    usdtArs: [sellInternal],
+    usdtFees: {},
+    options: { capitalArs: 1_000_000, onlyOperableNow: true },
+  });
+  expect(operableOnly).toHaveLength(1);
+  expect(operableOnly[0].bank.slug).toBe('brubank');
+
+  const filteredByAccount = computeArbitrageOpportunities({
+    officialUsd: [bank1, bank2],
+    usdtUsd: [buyInternal],
+    usdtArs: [sellInternal],
+    usdtFees: {},
+    options: {
+      capitalArs: 1_000_000,
+      onlyOperableNow: false,
+      selectedBanks: ['banco-nacion'],
+      selectedExchanges: ['lemoncash', 'lemoncashp2p'],
+    },
+  });
+  expect(filteredByAccount).toHaveLength(1);
+  expect(filteredByAccount[0].bank.slug).toBe('banco-nacion');
+  expect(filteredByAccount[0].hasClosedMarket).toBe(true);
+
+  const emptySelection = computeArbitrageOpportunities({
+    officialUsd: [bank1, bank2],
+    usdtUsd: [buyInternal],
+    usdtArs: [sellInternal],
+    usdtFees: {},
+    options: {
+      capitalArs: 1_000_000,
+      selectedBanks: [],
+      selectedExchanges: [],
+    },
+  });
+  expect(emptySelection).toHaveLength(0);
+});
+
+test('ordenamiento de cotizaciones de mercado: abiertos primero, desactualizados al final y modo Mejores precios', () => {
+  const bOpenExpensive = makeBank({
+    slug: 'brubank',
+    name: 'Brubank',
+    ask: 1645,
+    marketStatus: 'open',
+    isStale: false,
+  });
+  const bClosedMid = makeBank({
+    slug: 'bna',
+    name: 'Banco Nación',
+    ask: 1630,
+    marketStatus: 'closed',
+    isStale: false,
+  });
+  const bStaleCheap = makeBank({
+    slug: 'supervielle',
+    name: 'Banco Supervielle',
+    ask: 1575.5,
+    marketStatus: 'closed',
+    isStale: true,
+  });
+
+  const defaultBankOrder = sortOfficialUsdQuotes(
+    [bStaleCheap, bClosedMid, bOpenExpensive],
+    false,
+  );
+  expect(defaultBankOrder.map((b) => b.slug)).toEqual([
+    'brubank',
+    'bna',
+    'supervielle',
+  ]);
+
+  const bestPriceBankOrder = sortOfficialUsdQuotes(
+    [bStaleCheap, bClosedMid, bOpenExpensive],
+    true,
+  );
+  expect(bestPriceBankOrder.map((b) => b.slug)).toEqual([
+    'supervielle',
+    'bna',
+    'brubank',
+  ]);
+
+  const cStaleCheap = makeCrypto({
+    slug: 'stale-ex',
+    name: 'Stale Ex',
+    totalAsk: 1.01,
+    totalBid: 1800,
+    isStale: true,
+    hasLiquidity: true,
+  });
+  const cFresh = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.06,
+    totalBid: 1750,
+    isStale: false,
+    hasLiquidity: true,
+  });
+  const cNoLiq = makeCrypto({
+    slug: 'noliq',
+    name: 'Sin Liq',
+    totalAsk: 0,
+    totalBid: 0,
+    isStale: false,
+    hasLiquidity: false,
+  });
+
+  expect(
+    sortCryptoQuotes([cStaleCheap, cNoLiq, cFresh], 'usd', false).map(
+      (c) => c.slug,
+    ),
+  ).toEqual(['fiwind', 'stale-ex', 'noliq']);
+  expect(
+    sortCryptoQuotes([cStaleCheap, cNoLiq, cFresh], 'usd', true).map(
+      (c) => c.slug,
+    ),
+  ).toEqual(['stale-ex', 'fiwind', 'noliq']);
+  expect(
+    sortCryptoQuotes([cStaleCheap, cNoLiq, cFresh], 'ars', true).map(
+      (c) => c.slug,
+    ),
+  ).toEqual(['stale-ex', 'fiwind', 'noliq']);
+});
+
+test('horarios de Buenos Aires y bucketing de volumen USDT', () => {
+  // 2026-12-04 14:00:00Z = 11:00 ART (viernes abierto)
+  const fridayMorning = Date.parse('2026-12-04T14:00:00.000Z');
+  expect(
+    evaluateBuenosAiresMarketStatus(
+      false,
+      { open: '10:00', close: '17:00' },
+      fridayMorning,
+    ).status,
+  ).toBe('open');
+
+  // 2026-12-04 21:00:00Z = 18:00 ART (viernes cerrado)
+  const fridayEvening = Date.parse('2026-12-04T21:00:00.000Z');
+  expect(
+    evaluateBuenosAiresMarketStatus(
+      false,
+      { open: '10:00', close: '17:00' },
+      fridayEvening,
+    ).status,
+  ).toBe('closed');
+
+  // 2026-12-05 14:00:00Z = 11:00 ART (sábado cerrado salvo 24x7)
+  const saturday = Date.parse('2026-12-05T14:00:00.000Z');
+  expect(
+    evaluateBuenosAiresMarketStatus(
+      false,
+      { open: '10:00', close: '17:00' },
+      saturday,
+    ).status,
+  ).toBe('closed');
+  expect(evaluateBuenosAiresMarketStatus(true, null, saturday).status).toBe(
+    'open',
+  );
+
+  expect(bucketVolumeUsdt(5)).toBe(10);
+  expect(bucketVolumeUsdt(623)).toBe(600);
+  expect(bucketVolumeUsdt(2340)).toBe(2300);
+});
+
+test('formateo argentino y parseo de montos', () => {
+  expect(formatArs(1234567.89)).toContain('1.234.567,89');
+  expect(formatPct(1.25)).toBe('+1,25 %');
+  expect(formatPct(-0.5)).toBe('-0,50 %');
+  expect(formatBuenosAiresDateTime('2026-12-04T15:00:00.000Z')).toContain(
+    '12:00:00 ART',
+  );
+  expect(parseArgentineNumber('1.500.000')).toBe(1_500_000);
+  expect(parseArgentineNumber('1.500.000,50')).toBe(1_500_000.5);
+  expect(parseArgentineNumber('250000')).toBe(250_000);
+  expect(parseArgentineNumber('abc')).toBeNull();
+  expect(parseDecimalInput('1,062', { singleSepAsDecimal: true })).toBe(1.062);
+  expect(parseDecimalInput('1.062', { singleSepAsDecimal: true })).toBe(1.062);
+  expect(parseDecimalInput('0,50', { singleSepAsDecimal: true })).toBe(0.5);
+  expect(
+    parseDecimalInput('0', { allowZero: true, singleSepAsDecimal: true }),
+  ).toBe(0);
+  expect(parseDecimalInput('0', { allowZero: false })).toBeNull();
+});
+
+test('autenticación Worker: contraseña, tokens HMAC, cookies seguras y origen', async () => {
+  const env = {
+    FINANZAS_PASSWORD: 'clave-super-secreta-2026',
+    FINANZAS_SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+    FINANZAS_SESSION_TTL_SECONDS: '3600',
+  };
+
+  expect(isAuthConfigured(env)).toBe(true);
+  expect(
+    isAuthConfigured({
+      FINANZAS_PASSWORD: 'x',
+      FINANZAS_SESSION_SECRET: 'short',
+    }),
+  ).toBe(false);
+
+  expect(await verifyPassword('clave-super-secreta-2026', env)).toBe(true);
+  expect(await verifyPassword('otra-clave', env)).toBe(false);
+  expect(await verifyPassword('', env)).toBe(false);
+
+  const now = 1_796_400_000_000;
+  const { token, expiresAt, ttlSeconds } = await createSessionToken(env, now);
+  expect(ttlSeconds).toBe(3600);
+  expect(expiresAt).toBe(now + 3600 * 1000);
+
+  const validCheck = await verifySessionToken(token, env, now + 60_000);
+  expect(validCheck).toEqual({ valid: true, expiresAt });
+
+  const tampered = `${token.slice(0, -1)}${token.endsWith('a') ? 'b' : 'a'}`;
+  expect(await verifySessionToken(tampered, env, now + 60_000)).toEqual({
+    valid: false,
+  });
+
+  const expiredCheck = await verifySessionToken(token, env, now + 3601 * 1000);
+  expect(expiredCheck).toEqual({ valid: false });
+
+  const httpsCookie = buildSessionCookie(token, true, 3600);
+  expect(httpsCookie).toContain('__Host-finanzas_session=');
+  expect(httpsCookie).toContain('HttpOnly');
+  expect(httpsCookie).toContain('Secure');
+  expect(httpsCookie).toContain('SameSite=Strict');
+
+  const clearCookie = buildClearSessionCookie(true);
+  expect(clearCookie).toContain('__Host-finanzas_session=');
+  expect(clearCookie).toContain('Max-Age=0');
+
+  expect(
+    isSameOriginRequest(
+      new Request('https://portfolio.matydesousa.workers.dev/api/auth/login', {
+        method: 'POST',
+        headers: { Origin: 'https://portfolio.matydesousa.workers.dev' },
+      }),
+    ),
+  ).toBe(true);
+  expect(
+    isSameOriginRequest(
+      new Request('https://portfolio.matydesousa.workers.dev/api/auth/login', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example' },
+      }),
+    ),
+  ).toBe(false);
+});
+
+test('rate limit: bloquea tras 5 intentos fallidos y limpia al ingresar', async () => {
+  resetRateLimitStoreForTests();
+  const baseNow = 1_796_400_000_000;
+  const ip = '203.0.113.10';
+
+  for (let i = 1; i <= 5; i++) {
+    const before = await checkLoginRateLimit(ip, baseNow + i * 1000);
+    expect(before.allowed).toBe(true);
+    const after = await recordFailedLogin(ip, baseNow + i * 1000);
+    expect(after.remaining).toBe(5 - i);
+  }
+
+  const sixth = await checkLoginRateLimit(ip, baseNow + 10_000);
+  expect(sixth.allowed).toBe(false);
+  expect(sixth.retryAfterSeconds).toBeGreaterThan(0);
+
+  await clearLoginFailures(ip);
+  const afterClear = await checkLoginRateLimit(ip, baseNow + 11_000);
+  expect(afterClear.allowed).toBe(true);
+});
+
+test('catálogo de entidades: fusiona fuentes reales, preserva límites personalizados y filtra', () => {
+  const updatedAt = '2026-12-04T18:00:00.000Z';
+  const entities = mergeLiveEntityCatalog({
+    usdProviders: [
+      {
+        slug: 'brubank-ultra',
+        prettyName: 'Brubank',
+        isBank: true,
+        is24x7: true,
+        usdType: 'Oficial',
+        conditions: 'Solo para clientes Ultra',
+        url: 'https://www.brubank.com/?ref=comparadolar',
+      },
+      {
+        slug: 'banco-nuevo-test',
+        prettyName: 'Banco Nuevo Test',
+        isBank: true,
+        is24x7: false,
+        usdType: 'Oficial',
+        url: 'https://www.banconuevotest.com.ar/',
+      },
+    ],
+    usdtProviders: [
+      {
+        slug: 'fiwind-cripto',
+        prettyName: 'Fiwind',
+        is24x7: true,
+        url: 'https://www.fiwind.io/',
+      },
+      {
+        slug: 'pluscrypto',
+        prettyName: 'Plus Crypto',
+        is24x7: true,
+        url: 'https://plus.com.ar/',
+      },
+      {
+        slug: 'saldoar',
+        prettyName: 'SaldoAR',
+        is24x7: true,
+        url: 'https://saldo.com.ar/',
+      },
+    ],
+    usdcSlugs: ['fiwind-cripto'],
+    btcSlugs: ['fiwind-cripto'],
+    ethSlugs: ['fiwind-cripto'],
+    criptoyaUsdSlugs: ['fiwind', 'binance'],
+    criptoyaArsSlugs: ['fiwind', 'binance', 'saldo', 'exchange-nuevo'],
+    usdtFees: {
+      fiwind: { POLYGON: { withdraw: 0.5, time: 1796400000 } },
+    },
+    uvaValue: 2229.3,
+    enrichment: {
+      binanceUsdtArs: {
+        minQty: '1.0',
+        maxQty: '900000',
+        minNotional: '2000',
+        maxNotional: '900000000',
+      },
+    },
+    updatedAt,
+  });
+
+  const binance = entities.find((e) => e.id === 'binance')!;
+  expect(binance.apiEnriched).toBe(true);
+  expect(binance.limits.perOperation.status).toBe('api_live');
+  expect(binance.limits.perOperation.valueEs).toContain('2000');
+
+  const brubank = entities.find((e) => e.id === 'brubank')!;
+  expect(brubank.limits.perOperation.status).toBe('personalized');
+  expect(brubank.limits.weekly.status).toBe('not_published');
+  expect(brubank.limits.daily.sourceKind).toBe('bcra_normative');
+  expect(brubank.limits.daily.shortEs).toContain('US$ 12.5k');
+  expect(brubank.limits.monthly.shortEs).toContain('Ilimitado');
+  expect(brubank.conditionsEs).toContain('Ultra');
+
+  const fiwind = entities.find((e) => e.id === 'fiwind')!;
+  expect(fiwind.limits.monthly.shortEs).toContain('US$ 4.500');
+  expect(fiwind.limits.monthly.valueEs).toContain('4.500');
+  expect(fiwind.limits.annual.shortEs).toContain('US$ 12.500');
+
+  const belo = entities.find((e) => e.id === 'belo')!;
+  expect(belo.limits.daily.shortEs).toContain('US$ 5.000');
+  expect(belo.limits.monthly.shortEs).toContain('US$ 100.000');
+  expect(belo.limits.annual.shortEs).toContain('US$ 100.000');
+
+  const bybit = entities.find((e) => e.id === 'bybit')!;
+  expect(bybit.limits.daily.shortEs).toContain('1.000.000 USDT');
+  expect(bybit.limits.monthly.shortEs).toContain('Ilimitado');
+
+  // Nuevas entidades curadas con pisos numéricos verificados
+  expect(
+    entities.find((e) => e.id === 'cryptomkt')!.limits.monthly.shortEs,
+  ).toContain('US$ 850');
+  expect(
+    entities.find((e) => e.id === 'grabrfi')!.limits.monthly.shortEs,
+  ).toContain('US$ 20.000');
+  expect(
+    entities.find((e) => e.id === 'vitawallet')!.limits.monthly.shortEs,
+  ).toContain('US$ 2.500');
+  expect(entities.find((e) => e.id === 'mexc')!.limits.daily.shortEs).toContain(
+    '80 BTC',
+  );
+  expect(
+    entities.find((e) => e.id === 'bingx')!.limits.daily.shortEs,
+  ).toContain('20.000 USDT');
+  expect(entities.find((e) => e.id === 'htx')!.limits.daily.shortEs).toContain(
+    '5 BTC',
+  );
+  expect(
+    entities.find((e) => e.id === 'kraken')!.limits.daily.shortEs,
+  ).toContain('US$ 500.000');
+  expect(
+    entities.find((e) => e.id === 'bitfinex')!.limits.daily.shortEs,
+  ).toContain('Ilimitado');
+
+  // Deduplicación de pluscrypto -> plus y saldoar + saldo -> saldoar
+  expect(entities.filter((e) => e.id === 'plus')).toHaveLength(1);
+  expect(entities.some((e) => e.slug === 'pluscrypto')).toBe(false);
+  expect(entities.filter((e) => e.id === 'saldoar')).toHaveLength(1);
+  expect(entities.some((e) => e.id === 'cy-saldo')).toBe(false);
+
+  // 100% de las entidades cuentan con resumen corto Diario/Mensual y umbral ARCA
+  for (const entity of entities) {
+    expect(entity.limits.daily.shortEs?.trim().length).toBeGreaterThan(0);
+    expect(entity.limits.monthly.shortEs?.trim().length).toBeGreaterThan(0);
+    expect(entity.arcaReporting.monthlyShortEs.trim().length).toBeGreaterThan(
+      0,
+    );
+    expect(entity.arcaReporting.dailyShortEs.trim().length).toBeGreaterThan(0);
+    expect(entity.arcaReporting.detailEs.trim().length).toBeGreaterThan(0);
+  }
+
+  expect(brubank.arcaReporting.scope).toBe('local_50m');
+  expect(brubank.arcaReporting.monthlyThresholdArs).toBe(50_000_000);
+  expect(fiwind.arcaReporting.scope).toBe('psav_local_50m');
+  expect(fiwind.arcaReporting.monthlyThresholdArs).toBe(50_000_000);
+  expect(entities.find((e) => e.id === 'balanz')!.arcaReporting).toMatchObject({
+    scope: 'alyc_100m',
+    monthlyThresholdArs: 100_000_000,
+  });
+  expect(
+    entities.find((e) => e.id === 'astropay')!.arcaReporting,
+  ).toMatchObject({
+    scope: 'local_rail_50m',
+    monthlyThresholdArs: 50_000_000,
+  });
+  expect(entities.find((e) => e.id === 'kraken')!.arcaReporting).toMatchObject({
+    scope: 'offshore',
+    monthlyThresholdArs: null,
+  });
+  expect(
+    entities.find((e) => e.id === 'kraken')!.arcaReporting.monthlyShortEs,
+  ).toContain('No reporta directo (Exterior)');
+
+  // Primer límite vinculante (Diario / Mensual / Anual) para renglones principales
+  const brubankPrimary = resolvePrimaryRowLimits(brubank, 'es');
+  expect(brubankPrimary.daily.text).toContain('US$ 12.5k');
+  expect(brubankPrimary.monthly).toEqual({
+    text: '$ 50 M (ARCA)',
+    tone: 'arca-50m',
+  });
+
+  const balanzPrimary = resolvePrimaryRowLimits(
+    entities.find((e) => e.id === 'balanz')!,
+    'es',
+  );
+  expect(balanzPrimary.monthly).toEqual({
+    text: '$ 100 M (ARCA)',
+    tone: 'arca-100m',
+  });
+
+  const fiwindPrimary = resolvePrimaryRowLimits(fiwind, 'es');
+  expect(fiwindPrimary.monthly).toEqual({
+    text: 'US$ 4.500 (app)',
+    tone: 'fixed',
+  });
+  expect(fiwindPrimary.annual?.text).toBe('US$ 12.500 (base)');
+
+  const beloPrimary = resolvePrimaryRowLimits(belo, 'es');
+  expect(beloPrimary.daily.text).toContain('US$ 5.000');
+  expect(beloPrimary.monthly).toEqual({
+    text: '$ 50 M (ARCA)',
+    tone: 'arca-50m',
+  });
+  expect(beloPrimary.annual?.text).toContain('US$ 100.000');
+
+  const krakenPrimary = resolvePrimaryRowLimits(
+    entities.find((e) => e.id === 'kraken')!,
+    'es',
+  );
+  expect(krakenPrimary.monthly).toEqual({
+    text: 'Ilimitado (Exterior)',
+    tone: 'arca-offshore',
+  });
+
+  const global66Primary = resolvePrimaryRowLimits(
+    entities.find((e) => e.id === 'global66')!,
+    'es',
+  );
+  expect(global66Primary.monthly.text).toContain('US$ 10.000');
+  expect(global66Primary.monthly.text).toContain('Exterior');
+
+  // Descubre dinámicamente proveedores nuevos tanto de ComparaDólar como de CriptoYa
+  expect(entities.some((e) => e.slug === 'banco-nuevo-test')).toBe(true);
+  expect(entities.some((e) => e.slug === 'exchange-nuevo')).toBe(true);
+
+  const banksOnly = filterEntities(entities, { kind: 'bank' });
+  expect(banksOnly.every((e) => e.kind === 'bank')).toBe(true);
+
+  const searchFiwind = filterEntities(entities, { query: 'fiwind' });
+  expect(searchFiwind.some((e) => e.id === 'fiwind')).toBe(true);
+
+  const search100m = filterEntities(entities, { query: '100 M' });
+  expect(search100m.some((e) => e.id === 'balanz')).toBe(true);
+
+  const searchOffshore = filterEntities(entities, { query: 'Exterior' });
+  expect(searchOffshore.some((e) => e.id === 'kraken')).toBe(true);
+});
+
+test('logos de entidades: ninguna entidad curada queda sin logo HTTPS, incluye dolarapp y fallback por dominio', () => {
+  const catalogWithoutUpstream = mergeLiveEntityCatalog({
+    usdProviders: [],
+    usdtProviders: [],
+    usdcSlugs: [],
+    btcSlugs: [],
+    ethSlugs: [],
+    criptoyaUsdSlugs: ['dolarapp', 'fiwind', 'okexp2p'],
+    criptoyaArsSlugs: ['dolarapp', 'binance'],
+    usdtFees: {},
+    uvaValue: 1300,
+    enrichment: {
+      binanceUsdtArs: null,
+      bitsoUsdtArs: null,
+      ripioUsdtArs: null,
+      okxUsdtUsd: null,
+    },
+    updatedAt: '2026-12-06T10:00:00.000Z',
+  });
+
+  // Todas las entidades curadas tienen un logoUrl HTTPS resuelto (sin monogramas por defecto)
+  const missingLogos = catalogWithoutUpstream.filter(
+    (e) => !e.logoUrl || !e.logoUrl.startsWith('https://'),
+  );
+  expect(missingLogos).toEqual([]);
+
+  // Entidad descubierta de CriptoYa (dolarapp) toma metadatos y logo oficial
+  const dolarApp = catalogWithoutUpstream.find((e) => e.slug === 'dolarapp');
+  expect(dolarApp).toBeDefined();
+  expect(dolarApp?.name).toBe('DolarApp');
+  expect(dolarApp?.officialUrl).toBe('https://www.dolarapp.com/');
+  expect(dolarApp?.logoUrl).toBe(
+    'https://api.argentinadatos.com/static/logos/dolarapp.png',
+  );
+
+  // Entidad descubierta dinámicamente sin logo upstream usa favicon del sitio oficial
+  const dynamicCatalog = mergeLiveEntityCatalog({
+    usdProviders: [
+      {
+        slug: 'banco-ejemplo-dinamico',
+        prettyName: 'Banco Ejemplo',
+        url: 'https://www.example-bank.com.ar/',
+        isBank: true,
+        usdType: 'Oficial',
+      },
+    ],
+    usdtProviders: [],
+    usdcSlugs: [],
+    btcSlugs: [],
+    ethSlugs: [],
+    criptoyaUsdSlugs: [],
+    criptoyaArsSlugs: [],
+    usdtFees: {},
+    uvaValue: 1300,
+    enrichment: {
+      binanceUsdtArs: null,
+      bitsoUsdtArs: null,
+      ripioUsdtArs: null,
+      okxUsdtUsd: null,
+    },
+    updatedAt: '2026-12-06T10:00:00.000Z',
+  });
+  const dynamicEntity = dynamicCatalog.find(
+    (e) => e.slug === 'banco-ejemplo-dinamico',
+  );
+  expect(dynamicEntity?.logoUrl).toBe(
+    'https://www.google.com/s2/favicons?domain=example-bank.com.ar&sz=128',
+  );
+
+  // Top entidades también resuelve logos aun sin catálogo precargado
+  const rankingWithoutCatalog = computeHotEntitiesRanking({
+    snapshot: {
+      fetchedAt: '2026-12-06T10:00:00.000Z',
+      capitalArs: 1_000_000,
+      volumeUsdt: 600,
+      referenceUsdAsk: 1600,
+      cached: false,
+      sources: {
+        comparadolar: { ok: true, status: 'live', updatedAt: null },
+        usdtUsd: { ok: true, status: 'live', updatedAt: null },
+        usdtArs: { ok: true, status: 'live', updatedAt: null },
+        fees: { ok: true, status: 'live', updatedAt: null },
+      },
+      officialUsd: [
+        makeBank({
+          slug: 'brubank',
+          name: 'Brubank',
+          ask: 1620,
+          is24x7: true,
+          marketStatus: 'open',
+        }),
+      ],
+      usdtUsd: [
+        makeCrypto({ slug: 'fiwind', name: 'Fiwind', totalAsk: 1.04 }),
+        makeCrypto({
+          slug: 'okexp2p',
+          name: 'OKX P2P',
+          usdDepositMethod: 'p2p',
+        }),
+      ],
+      usdtArs: [
+        makeCrypto({ slug: 'binance', name: 'Binance', totalBid: 1750 }),
+      ],
+      usdtFees: {},
+      opportunities: [],
+    },
+    includeP2p: true,
+    limit: 10,
+  });
+
+  for (const id of ['brubank', 'fiwind', 'binance', 'okx']) {
+    const item = rankingWithoutCatalog.items.find((i) => i.entityId === id);
+    expect(item?.logoUrl).toMatch(/^https:\/\//);
+  }
+});
+
+test('normativa ARCA y BCRA: diferencia límites operativos de umbrales informativos', () => {
+  const rules = buildRegulatoryRules(
+    2229.3,
+    '2026-12-05',
+    '2026-12-04T18:00:00.000Z',
+  );
+  const bcraRules = rules.filter((r) => r.authority === 'BCRA');
+  const arcaRules = rules.filter((r) => r.authority === 'ARCA');
+
+  expect(bcraRules.length).toBeGreaterThanOrEqual(2);
+  expect(bcraRules.some((r) => r.category === 'operational_limit')).toBe(true);
+  expect(bcraRules[0].amountTextEs).toContain('15.000 UVAs');
+
+  expect(arcaRules.length).toBeGreaterThanOrEqual(2);
+  expect(arcaRules.every((r) => r.category === 'reporting_threshold')).toBe(
+    true,
+  );
+  expect(arcaRules[0].amountTextEs).toContain('Sin tope diario ARCA');
+  expect(arcaRules[0].noteEs).toContain('NO es un límite operativo');
+});
+
+test('motor estadísticas KV: registra min/prom/máx con y sin P2P, agrupa por hora y consolida 30 días ART', () => {
+  // Día 1 ART (2026-12-03 19:00 ART = 22:00 UTC) y Día 2 ART (2026-12-04 11:00, 11:30, 14:00 ART)
+  const tDay1 = Date.parse('2026-12-03T22:00:00.000Z');
+  const tDay2H1A = Date.parse('2026-12-04T14:00:00.000Z');
+  const tDay2H1B = Date.parse('2026-12-04T14:30:00.000Z');
+  const tDay2H2 = Date.parse('2026-12-04T17:00:00.000Z');
+  expect(toBuenosAiresDateKey(tDay1)).toBe('2026-12-03');
+  expect(toBuenosAiresDateKey(tDay2H1A)).toBe('2026-12-04');
+
+  const makeSnap = (
+    epochMs: number,
+    bankAsk: number,
+    usdtUsdCbu: number,
+    usdtArsCbu: number,
+    usdtArsP2p: number,
+  ) =>
+    buildStatsSampleFromMarket(
+      {
+        fetchedAt: new Date(epochMs).toISOString(),
+        capitalArs: 1_000_000,
+        volumeUsdt: 600,
+        referenceUsdAsk: bankAsk,
+        cached: false,
+        sources: {
+          comparadolar: { ok: true, status: 'live', updatedAt: null },
+          usdtUsd: { ok: true, status: 'live', updatedAt: null },
+          usdtArs: { ok: true, status: 'live', updatedAt: null },
+          fees: { ok: true, status: 'live', updatedAt: null },
+        },
+        officialUsd: [
+          makeBank({
+            slug: 'brubank',
+            name: 'Brubank',
+            ask: bankAsk,
+            is24x7: true,
+            marketStatus: 'open',
+          }),
+          makeBank({
+            slug: 'bna',
+            name: 'Banco Nación',
+            ask: bankAsk + 10,
+            is24x7: true,
+            marketStatus: 'open',
+          }),
+          makeBank({
+            slug: 'supervielle-stale',
+            name: 'Supervielle Stale',
+            ask: 1500,
+            isStale: true,
+            marketStatus: 'closed',
+          }),
+        ],
+        usdtUsd: [
+          makeCrypto({
+            slug: 'fiwind',
+            name: 'Fiwind',
+            ask: usdtUsdCbu,
+            totalAsk: usdtUsdCbu,
+            bid: usdtUsdCbu - 0.008,
+            totalBid: usdtUsdCbu - 0.008,
+            usdDepositMethod: 'cbu_ar',
+          }),
+        ],
+        usdtArs: [
+          makeCrypto({
+            slug: 'fiwind',
+            name: 'Fiwind',
+            ask: usdtArsCbu + 15,
+            totalAsk: usdtArsCbu + 15,
+            bid: usdtArsCbu,
+            totalBid: usdtArsCbu,
+            arsWithdrawMethod: 'cvu_cbu',
+          }),
+          makeCrypto({
+            slug: 'binancep2p',
+            name: 'Binance P2P',
+            ask: usdtArsP2p + 10,
+            totalAsk: usdtArsP2p + 10,
+            bid: usdtArsP2p,
+            totalBid: usdtArsP2p,
+            arsWithdrawMethod: 'p2p',
+          }),
+        ],
+        usdtFees: {
+          fiwind: { POLYGON: { withdraw: 0.5, time: 1 } },
+          binancep2p: { POLYGON: { withdraw: 0, time: 1 } },
+        },
+        opportunities: [],
+      },
+      epochMs,
+    );
+
+  let live: StatsLiveState = {
+    intraday: [],
+    dayBufferDateAr: null,
+    dayBuffer: [],
+    updatedAtMs: 0,
+  };
+  let daily: ReturnType<typeof appendStatsSampleAndRollup>['daily'] = [];
+
+  for (const s of [
+    makeSnap(tDay1, 1640, 1.06, 1745, 1770),
+    makeSnap(tDay2H1A, 1645, 1.062, 1742, 1775),
+    makeSnap(tDay2H1B, 1645, 1.058, 1750, 1782),
+    makeSnap(tDay2H2, 1650, 1.056, 1756, 1790),
+  ]) {
+    const res = appendStatsSampleAndRollup({ live, daily, sample: s });
+    live = res.live;
+    daily = res.daily;
+  }
+
+  expect(daily).toHaveLength(1);
+  expect(daily[0].dateAr).toBe('2026-12-03');
+
+  const stats = buildMarketStatisticsSnapshot({
+    live,
+    daily,
+    nowMs: tDay2H2,
+    storageMode: 'kv',
+  });
+
+  // Excluyó Supervielle stale (1500) y calculó min/avg/max de Brubank + BNA
+  expect(stats.prices.usdOficial.hourly24h.length).toBeGreaterThanOrEqual(2);
+  const firstUsdBucket = stats.prices.usdOficial.hourly24h[0];
+  expect(firstUsdBucket.min).toBeGreaterThanOrEqual(1640);
+  expect(firstUsdBucket.max).toBeGreaterThan(firstUsdBucket.min);
+
+  // Con P2P vs Sin P2P refleja mayor rendimiento y mayor precio USDT/ARS
+  expect(stats.returns.withP2p.hourly24h[0].avg).toBeGreaterThan(
+    stats.returns.noP2p.hourly24h[0].avg,
+  );
+  expect(stats.prices.usdtArs.withP2p.hourly24h[0].max).toBeGreaterThan(
+    stats.prices.usdtArs.noP2p.hourly24h[0].max,
+  );
+
+  // Mensual 30d incluye el día consolidado + el día parcial en curso
+  expect(stats.returns.noP2p.daily30d).toHaveLength(2);
+  expect(stats.returns.noP2p.daily30d[1].isPartial).toBe(true);
+
+  // Con solo 1 muestra / 1 día no inventa proyección estimativa
+  const earlySnap = buildMarketStatisticsSnapshot({
+    live: {
+      intraday: [makeSnap(tDay2H1A, 1645, 1.062, 1742, 1775)],
+      dayBufferDateAr: '2026-12-04',
+      dayBuffer: [makeSnap(tDay2H1A, 1645, 1.062, 1742, 1775)],
+      updatedAtMs: tDay2H1A,
+    },
+    daily: [],
+    nowMs: tDay2H1A,
+    storageMode: 'kv',
+  });
+  expect(earlySnap.returns.noP2p.forecast24h.hasEnoughData).toBe(false);
+  expect(earlySnap.returns.noP2p.forecast24h.points).toHaveLength(0);
+  expect(earlySnap.returns.noP2p.forecast24h.currentHours).toBe(1);
+  expect(earlySnap.returns.noP2p.forecast24h.requiredHours).toBe(6);
+
+  // Estimativa +24h con >= 2 días reales genera 12 puntos ordenados con min <= avg <= max
+  const forecast = stats.returns.noP2p.forecast24h;
+  expect(forecast.hasEnoughData).toBe(true);
+  expect(forecast.points).toHaveLength(12);
+  for (const pt of forecast.points) {
+    expect(pt.min).toBeLessThanOrEqual(pt.avg);
+    expect(pt.avg).toBeLessThanOrEqual(pt.max);
+  }
+});
+
+test('ranking entidades calientes: top 10/15, filtros, agrupación, datos stale y respaldo fuera de horario', () => {
+  const banks: OfficialUsdQuote[] = Array.from({ length: 9 }, (_, i) =>
+    makeBank({
+      slug: `banco-${i + 1}`,
+      name: `Banco ${i + 1}`,
+      ask: 1600 + i * 15,
+      is24x7: i < 5,
+      marketStatus: 'open',
+      isStale: i === 8,
+    }),
+  );
+
+  const usdtUsd: CryptoQuote[] = [
+    makeCrypto({
+      slug: 'fiwind',
+      name: 'Fiwind',
+      ask: 1.03,
+      totalAsk: 1.035,
+      usdDepositMethod: 'cbu_ar',
+    }),
+    makeCrypto({
+      slug: 'binance',
+      name: 'Binance',
+      ask: 1.0,
+      totalAsk: 1.001,
+      usdDepositMethod: 'international',
+    }),
+    makeCrypto({
+      slug: 'bybit',
+      name: 'Bybit',
+      ask: 1.01,
+      totalAsk: 1.015,
+      usdDepositMethod: 'international',
+    }),
+    makeCrypto({
+      slug: 'okexp2p',
+      name: 'OKX P2P',
+      ask: 1.04,
+      totalAsk: 1.045,
+      usdDepositMethod: 'p2p',
+    }),
+  ];
+
+  const usdtArs: CryptoQuote[] = Array.from({ length: 8 }, (_, i) => {
+    const slug =
+      i === 0 ? 'fiwind' : i === 1 ? 'binancep2p' : `exchange-${i + 1}`;
+    return makeCrypto({
+      slug,
+      name: i === 0 ? 'Fiwind' : i === 1 ? 'Binance P2P' : `Exchange ${i + 1}`,
+      bid: 1780 - i * 12,
+      totalBid: 1775 - i * 12,
+      arsWithdrawMethod: slug.includes('p2p') ? 'p2p' : 'cvu_cbu',
+    });
+  });
+
+  const snapshot: MarketSnapshot = {
+    fetchedAt: '2026-12-04T15:00:00.000Z',
+    capitalArs: 1_000_000,
+    volumeUsdt: 625,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: banks,
+    usdtUsd,
+    usdtArs,
+    usdtFees: {
+      fiwind: { POLYGON: { withdraw: 0.5, time: 1 } },
+      binance: { POLYGON: { withdraw: 0.5, time: 1 } },
+      binancep2p: { POLYGON: { withdraw: 0, time: 1 } },
+    },
+    opportunities: [],
+  };
+
+  // Por defecto (Sin P2P): excluye cotizaciones P2P y sus rutas
+  const topNoP2p = computeHotEntitiesRanking({ snapshot, limit: 50 });
+  expect(
+    topNoP2p.items.find((item) => item.entityId === 'okx'),
+  ).toBeUndefined();
+  const binanceNoP2p = topNoP2p.items.find(
+    (item) => item.entityId === 'binance',
+  )!;
+  expect(binanceNoP2p.exchangeSlugs).toEqual(['binance']);
+  expect(binanceNoP2p.bestUsdtArsBid).toBeNull();
+
+  // Con P2P activado: incluye OKX P2P y consolida binance + binancep2p
+  const allWithP2p = computeHotEntitiesRanking({
+    snapshot,
+    limit: 50,
+    includeP2p: true,
+  });
+  expect(
+    allWithP2p.items.some(
+      (item) =>
+        item.entityId === 'okx' && item.exchangeSlugs.includes('okexp2p'),
+    ),
+  ).toBe(true);
+
+  const top10 = computeHotEntitiesRanking({
+    snapshot,
+    limit: 10,
+    includeP2p: true,
+  });
+  const top15 = computeHotEntitiesRanking({
+    snapshot,
+    limit: 15,
+    includeP2p: true,
+  });
+
+  expect(top10.items).toHaveLength(10);
+  expect(top15.items).toHaveLength(15);
+  expect(top15.totalCandidates).toBeGreaterThanOrEqual(16);
+  expect(top10.usedOffHoursFallback).toBe(false);
+
+  // Orden descendente estricto y puntajes acotados 0..100
+  for (let i = 0; i < top15.items.length; i++) {
+    expect(top15.items[i].rank).toBe(i + 1);
+    expect(top15.items[i].heatScore).toBeGreaterThanOrEqual(0);
+    expect(top15.items[i].heatScore).toBeLessThanOrEqual(100);
+    if (i > 0) {
+      expect(top15.items[i - 1].heatScore).toBeGreaterThanOrEqual(
+        top15.items[i].heatScore,
+      );
+    }
+  }
+
+  // Binance y Binance P2P deben consolidarse en una misma entidad canónica
+  const binanceItems = top15.items.filter(
+    (item) => item.entityId === 'binance',
+  );
+  expect(binanceItems).toHaveLength(1);
+  expect(binanceItems[0].exchangeSlugs).toEqual(
+    expect.arrayContaining(['binance', 'binancep2p']),
+  );
+
+  // Fiwind opera circuito cripto completo + CBU/CVU directo -> puntaje superior a exchanges caros
+  const fiwindRank = top15.items.find((item) => item.entityId === 'fiwind')!;
+  expect(fiwindRank.roles).toEqual(
+    expect.arrayContaining(['usdt_buy', 'usdt_sell']),
+  );
+  expect(fiwindRank.hasLocalFiatRail).toBe(true);
+  expect(fiwindRank.heatScore).toBeGreaterThan(70);
+
+  // Filtro por bancos vs exchanges
+  const banksOnly = computeHotEntitiesRanking({
+    snapshot,
+    category: 'banks',
+    limit: 15,
+  });
+  expect(banksOnly.items.length).toBe(9);
+  expect(banksOnly.items[0].entityId).toBe('banco-1');
+  const staleBank = banksOnly.items.find((b) => b.entityId === 'banco-9')!;
+  expect(staleBank.hasStaleOnly).toBe(true);
+  expect(staleBank.heatScore).toBeLessThan(banksOnly.items[0].heatScore);
+
+  const exchangesOnly = computeHotEntitiesRanking({
+    snapshot,
+    category: 'exchanges',
+    limit: 15,
+  });
+  expect(
+    exchangesOnly.items.every(
+      (e) => e.roles.includes('usdt_buy') || e.roles.includes('usdt_sell'),
+    ),
+  ).toBe(true);
+
+  // Respaldo fuera de horario cuando todos los bancos están cerrados
+  const closedSnapshot: MarketSnapshot = {
+    ...snapshot,
+    officialUsd: banks.map((b) => ({
+      ...b,
+      is24x7: false,
+      marketStatus: 'closed',
+    })),
+  };
+  const offHoursResult = computeHotEntitiesRanking({
+    snapshot: closedSnapshot,
+    limit: 10,
+  });
+  expect(offHoursResult.usedOffHoursFallback).toBe(true);
+  expect(offHoursResult.evaluatedRoutesCount).toBeGreaterThan(0);
+});
+
+test('normalización de redes y parseo estricto de comisiones (0 vs ausente vs no verificada)', () => {
+  expect(normalizeNetworkId('ETH')).toBe('ETHEREUM');
+  expect(normalizeNetworkId('ERC20')).toBe('ETHEREUM');
+  expect(normalizeNetworkId('Ethereum')).toBe('ETHEREUM');
+  expect(normalizeNetworkId('BNB Chain')).toBe('BSC');
+  expect(normalizeNetworkId('BEP-20')).toBe('BSC');
+  expect(normalizeNetworkId('TRX')).toBe('TRON');
+  expect(normalizeNetworkId('TRC20')).toBe('TRON');
+  expect(normalizeNetworkId('POL')).toBe('POLYGON');
+  expect(normalizeNetworkId('MATIC')).toBe('POLYGON');
+  expect(normalizeNetworkId('TON Network')).toBe('TON');
+  expect(normalizeNetworkId('SOL')).toBe('SOLANA');
+  expect(normalizeNetworkId('ARB')).toBe('ARBITRUM');
+  expect(normalizeNetworkId('OP')).toBe('OPTIMISM');
+  expect(normalizeNetworkId('Avalanche C-Chain')).toBe('AVALANCHE');
+  expect(normalizeNetworkId('AVAX')).toBe('AVALANCHE');
+  expect(normalizeNetworkId('XPL')).toBe('PLASMA');
+  expect(normalizeNetworkId('Plasma')).toBe('PLASMA');
+
+  // Nunca convertir null, undefined o cadena vacía en 0
+  expect(parseFeeNumber(0)).toBe(0);
+  expect(parseFeeNumber('0')).toBe(0);
+  expect(parseFeeNumber('0.00')).toBe(0);
+  expect(parseFeeNumber('0,52')).toBe(0.52);
+  expect(parseFeeNumber(null)).toBeNull();
+  expect(parseFeeNumber(undefined)).toBeNull();
+  expect(parseFeeNumber('')).toBeNull();
+  expect(parseFeeNumber('   ')).toBeNull();
+  expect(parseFeeNumber(-1)).toBeNull();
+
+  // Parser de CriptoYa distingue null (no verificada) de 0 bonificado real (con time > 0)
+  const parsed = parseCriptoYaUsdtFees({
+    exA: {
+      USDT: {
+        'TON Network': { withdraw: 0, time: 1796545000 },
+        ERC20: { withdraw: null, time: 0 },
+        BSC: { withdraw: '', time: 0 },
+        BEP20_ZERO: { withdraw: 0, time: 0 },
+      },
+    },
+    exB: {
+      USDT: {
+        TON: { withdraw: 0.1, time: 1796545000 },
+        ETHEREUM: { withdraw: 2, time: 1796545000 },
+      },
+    },
+  });
+
+  expect(parsed.exa.TON.withdraw).toBe(0);
+  expect(parsed.exa.TON.verified).toBe(true);
+  expect(parsed.exa.ETHEREUM.withdraw).toBeNull();
+  expect(parsed.exa.ETHEREUM.verified).toBe(false);
+  expect(parsed.exa.BSC.withdraw).toBeNull();
+
+  // Matcheo entre alias distintos + depósito/retiro + mínimos + redes deshabilitadas
+  const customFees: UsdtFeesMap = {
+    origen: {
+      TONCOIN: {
+        withdraw: 0,
+        time: 1796545000,
+        withdrawEnabled: true,
+        requiresMemo: true,
+        minWithdrawUsdt: 1,
+      },
+      ERC20: {
+        withdraw: 0.5,
+        time: 1796545000,
+        withdrawEnabled: true,
+      },
+      ArbitrumOne: {
+        withdraw: 0,
+        time: 1796545000,
+        withdrawEnabled: false,
+      },
+      PLASMA: {
+        withdraw: 0,
+        time: 0,
+        verified: false,
+      },
+    },
+    destino: {
+      'TON Network': {
+        withdraw: 0.2,
+        depositFee: 0.1,
+        depositEnabled: true,
+        time: 1796545000,
+        minDepositUsdt: 50,
+      },
+      ETH: {
+        withdraw: 2,
+        depositFee: 0,
+        depositEnabled: true,
+        time: 1796545000,
+        minDepositUsdt: 1,
+      },
+      ARB: {
+        withdraw: 0.2,
+        depositEnabled: true,
+        time: 1796545000,
+      },
+      XPL: {
+        withdraw: 0.5,
+        depositEnabled: true,
+        time: 1796545000,
+      },
+    },
+  };
+
+  // Para capital grande (600 USDT >= 50 USDT min) gana TON (0 + 0.10 = 0.10 USDT) antes que ETH (0.50) y antes que PLASMA no verificada
+  const largeCtx = resolveCryptoTransfer('origen', 'destino', customFees, {
+    usdtGross: 600,
+    sellTotalBid: 1700,
+    capitalArs: 1_000_000,
+  });
+  expect(largeCtx.compatible).toBe(true);
+  expect(largeCtx.network).toBe('TON');
+  expect(largeCtx.withdrawFeeUsdt).toBe(0);
+  expect(largeCtx.depositFeeUsdt).toBe(0.1);
+  expect(largeCtx.feeUsdt).toBeCloseTo(0.1, 6);
+  expect(largeCtx.availableNetworks.map((n) => n.network)).toEqual([
+    'TON',
+    'ETHEREUM',
+    'PLASMA',
+  ]);
+  expect(largeCtx.selectedOption?.requiresMemo).toBe(true);
+  expect(largeCtx.selectedOption?.isBonified).toBe(false); // Tiene depositFee 0.10
+  expect(largeCtx.availableNetworks[2].verified).toBe(false);
+
+  // Arbitrum deshabilitada en origen NO debe figurar como compatible
+  expect(largeCtx.availableNetworks.some((n) => n.network === 'ARBITRUM')).toBe(
+    false,
+  );
+
+  // Para monto chico (10 USDT < minDepositUsdt 50 en TON), prioriza ETHEREUM que sí cumple mínimos
+  const smallCtx = resolveCryptoTransfer('origen', 'destino', customFees, {
+    usdtGross: 10,
+    sellTotalBid: 1700,
+    capitalArs: 17_000,
+  });
+  expect(smallCtx.network).toBe('ETHEREUM');
+  expect(
+    smallCtx.availableNetworks.find((n) => n.network === 'TON')?.meetsMinimums,
+  ).toBe(false);
+});
+
+test('caso real Fiwind → SatoshiTango: prioriza TON bonificado (0 USDT), alerta MEMO y recalcula al cambiar red', () => {
+  // Payload real observado en CriptoYa donde omite TON/Plasma de Fiwind y deja Solana sin timestamp
+  const rawCriptoYa = {
+    fiwind: {
+      USDT: {
+        ETHEREUM: { withdraw: 0.52, time: 1796545010 },
+        BSC: { withdraw: 0.5, time: 1796545011 },
+        TRON: { withdraw: 3, time: 1796545013 },
+        POLYGON: { withdraw: 0.5, time: 1796545013 },
+        OPTIMISM: { withdraw: 0.5, time: 1796545014 },
+        ARBITRUM: { withdraw: 0.5, time: 1796545014 },
+        SOLANA: { withdraw: 0.5, time: 0 },
+      },
+    },
+    satoshitango: {
+      USDT: {
+        ETHEREUM: { withdraw: 2, time: 1796545012 },
+        BSC: { withdraw: 0, time: 1796545012 },
+        POLYGON: { withdraw: 0, time: 1796545013 },
+        TRON: { withdraw: 8, time: 1796545013 },
+        TON: { withdraw: 0.1, time: 0 },
+        AVALANCHE: { withdraw: 0.5, time: 1796545013 },
+        SOLANA: { withdraw: 0, time: 1796545013 },
+      },
+    },
+  };
+
+  const mergedFees = mergeUsdtFeesSources({
+    criptoya: parseCriptoYaUsdtFees(rawCriptoYa),
+    includeVerifiedDocs: true,
+  });
+
+  // Fiwind conserva las 9 redes reales observadas
+  expect(mergedFees.fiwind.TON.withdraw).toBe(0);
+  expect(mergedFees.fiwind.BSC.withdraw).toBe(0.5);
+  expect(mergedFees.fiwind.POLYGON.withdraw).toBe(0.5);
+  expect(mergedFees.fiwind.OPTIMISM.withdraw).toBe(0.5);
+  expect(mergedFees.fiwind.ARBITRUM.withdraw).toBe(0.5);
+  expect(mergedFees.fiwind.PLASMA.withdraw).toBe(0.5);
+  expect(mergedFees.fiwind.ETHEREUM.withdraw).toBe(0.52);
+  expect(mergedFees.fiwind.SOLANA.withdraw).toBe(1);
+  expect(mergedFees.fiwind.TRON.withdraw).toBe(3);
+
+  const bank = makeBank({ slug: 'brubank', name: 'Brubank', ask: 1620 });
+  const fiwindUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    ask: 1.045,
+    totalAsk: 1.045,
+  });
+  const satoshiArs = makeCrypto({
+    slug: 'satoshitango',
+    name: 'SatoshiTango',
+    bid: 1740,
+    totalBid: 1740,
+  });
+
+  for (const capitalArs of [100_000, 1_000_000, 5_000_000]) {
+    const routes = computeArbitrageOpportunities({
+      officialUsd: [bank],
+      usdtUsd: [fiwindUsd],
+      usdtArs: [satoshiArs],
+      usdtFees: mergedFees,
+      options: { capitalArs, onlyOperableNow: true },
+    });
+
+    expect(routes).toHaveLength(1);
+    const best = routes[0];
+    expect(best.transferNetwork).toBe('TON');
+    expect(best.withdrawFeeUsdt).toBe(0);
+    expect(best.totalTransferFeeUsdt).toBe(0);
+    expect(best.additionalCostsArs).toBe(0);
+    expect(best.transferFeePctOfCapital).toBe(0);
+    expect(best.isTransferBonified).toBe(true);
+    expect(best.isTransferVerified).toBe(true);
+    expect(best.transferRequiresMemo).toBe(true);
+
+    // Las 6 redes compatibles en orden de costo total (sin Optimism, Arbitrum, Plasma ni Avalanche)
+    expect(best.availableNetworks.map((n) => n.network)).toEqual([
+      'TON',
+      'POLYGON',
+      'BSC',
+      'ETHEREUM',
+      'SOLANA',
+      'TRON',
+    ]);
+    expect(best.availableNetworks.map((n) => n.totalFeeUsdt)).toEqual([
+      0, 0.5, 0.5, 0.52, 1, 3,
+    ]);
+
+    // Cambiar manualmente a Polygon (0,50 USDT) o Tron (3 USDT) recalcula de inmediato
+    const viaPolygon = applyNetworkOverrideToOpportunity(best, 'POLYGON');
+    expect(viaPolygon.transferNetwork).toBe('POLYGON');
+    expect(viaPolygon.withdrawFeeUsdt).toBe(0.5);
+    expect(viaPolygon.isTransferBonified).toBe(false);
+    expect(viaPolygon.transferRequiresMemo).toBe(false);
+    expect(viaPolygon.additionalCostsArs).toBeCloseTo(0.5 * 1740, 2);
+    expect(viaPolygon.transferFeePctOfCapital).toBeCloseTo(
+      ((0.5 * 1740) / capitalArs) * 100,
+      4,
+    );
+    expect(viaPolygon.netProfitArs).toBeCloseTo(
+      best.netProfitArs - 0.5 * 1740,
+      2,
+    );
+
+    const viaTron = applyNetworkOverrideToOpportunity(best, 'TRON');
+    expect(viaTron.withdrawFeeUsdt).toBe(3);
+    expect(viaTron.additionalCostsArs).toBeCloseTo(3 * 1740, 2);
+  }
+});
+
+test('parsers oficiales de KuCoin y Bitget normalizan redes, estados y needTag', () => {
+  const kucoin = parseKucoinUsdtChains(
+    {
+      data: {
+        chains: [
+          {
+            chainName: 'TON',
+            chainId: 'ton2',
+            withdrawalMinSize: '1',
+            depositMinSize: null,
+            withdrawalMinFee: '0.5',
+            isWithdrawEnabled: false,
+            isDepositEnabled: true,
+            needTag: true,
+          },
+          {
+            chainName: 'Polygon',
+            chainId: 'matic',
+            withdrawalMinSize: '2',
+            depositMinSize: '0.5',
+            withdrawalMinFee: '0',
+            isWithdrawEnabled: true,
+            isDepositEnabled: true,
+            needTag: false,
+          },
+        ],
+      },
+    },
+    '2026-12-06T08:00:00.000Z',
+  );
+  expect(kucoin.TON.withdrawEnabled).toBe(false);
+  expect(kucoin.TON.requiresMemo).toBe(true);
+  expect(kucoin.POLYGON.withdraw).toBe(0);
+  expect(kucoin.POLYGON.verified).toBe(true);
+  expect(kucoin.POLYGON.minWithdrawUsdt).toBe(2);
+
+  const bitget = parseBitgetUsdtChains(
+    {
+      data: [
+        {
+          chains: [
+            {
+              chain: 'ArbitrumOne',
+              needTag: 'false',
+              withdrawable: 'true',
+              rechargeable: 'true',
+              withdrawFee: '0.1',
+              extraWithdrawFee: '0.05',
+              minDepositAmount: '0.01',
+              minWithdrawAmount: '5',
+            },
+          ],
+        },
+      ],
+    },
+    '2026-12-06T08:00:00.000Z',
+  );
+  expect(bitget.ARBITRUM.withdraw).toBeCloseTo(0.15, 6);
+  expect(bitget.ARBITRUM.minWithdrawUsdt).toBe(5);
+  expect(bitget.ARBITRUM.source).toBe('official_api');
+});
+
+test('auditoría Dólar Oficial: Brubank Ultra/02:46 ART, Ualá mantenimiento 02:00–04:00, feriados, suscripciones y overrides', () => {
+  // 1. Brubank Ultra vs normal + franja cerrada a las 02:46 ART (pese a is24x7:true y stale:false en ComparaDólar)
+  const at0246ArtMs = Date.parse('2026-12-03T05:46:00.000Z'); // Jueves 02:46 ART
+  const brubank0246 = enrichOfficialUsdQuote({
+    slug: 'brubank-ultra',
+    rawName: 'Brubank',
+    ask: 1645,
+    bid: 1605,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    conditions: 'Solo para clientes Ultra',
+    lastSeenAt: new Date(at0246ArtMs).toISOString(),
+    ageSeconds: 10,
+    isStale: false,
+    url: 'https://www.brubank.com/',
+    nowMs: at0246ArtMs,
+  });
+  expect(brubank0246.name).toBe('Brubank (Plan Ultra)');
+  expect(brubank0246.quoteTier).toBe('subscription');
+  expect(brubank0246.requiredPlanId).toBe('brubank-ultra');
+  expect(brubank0246.marketStatus).toBe('closed');
+  expect(brubank0246.availabilityConfidence).toBe('confirmed');
+  expect(brubank0246.statusReasonEs).toContain('02:46 ART');
+
+  // 2. Ualá a las 02:30 ART está en mantenimiento aunque la API informe 24/7 y dato fresco; a las 04:05 ART abre
+  const at0230ArtMs = Date.parse('2026-12-03T05:30:00.000Z'); // Jueves 02:30 ART
+  const uala0230 = enrichOfficialUsdQuote({
+    slug: 'uala',
+    rawName: 'Ualá',
+    ask: 1645,
+    bid: 1621,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    conditions: null,
+    lastSeenAt: new Date(at0230ArtMs).toISOString(),
+    ageSeconds: 15,
+    isStale: false,
+    url: 'https://www.uala.com.ar/',
+    nowMs: at0230ArtMs,
+  });
+  expect(uala0230.marketStatus).toBe('maintenance');
+  expect(uala0230.availabilityConfidence).toBe('confirmed');
+  expect(uala0230.statusReasonEs).toContain('02:00–04:00 ART');
+
+  const at0405ArtMs = Date.parse('2026-12-03T07:05:00.000Z'); // Jueves 04:05 ART
+  const uala0405 = enrichOfficialUsdQuote({
+    slug: 'uala',
+    rawName: 'Ualá',
+    ask: 1645,
+    bid: 1621,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    lastSeenAt: new Date(at0405ArtMs).toISOString(),
+    ageSeconds: 15,
+    isStale: false,
+    url: 'https://www.uala.com.ar/',
+    nowMs: at0405ArtMs,
+  });
+  expect(uala0405.marketStatus).toBe('open');
+  expect(uala0405.availabilityConfidence).toBe('confirmed');
+
+  // 3. Exclusión de plan Ultra salvo que el usuario lo active en Mis plataformas
+  const at1400ArtMs = Date.parse('2026-12-03T17:00:00.000Z'); // Jueves 14:00 ART
+  const brubank1400 = enrichOfficialUsdQuote({
+    slug: 'brubank-ultra',
+    rawName: 'Brubank',
+    ask: 1645,
+    bid: 1605,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    conditions: 'Solo para clientes Ultra',
+    lastSeenAt: new Date(at1400ArtMs).toISOString(),
+    ageSeconds: 10,
+    isStale: false,
+    url: 'https://www.brubank.com/',
+    nowMs: at1400ArtMs,
+  });
+  expect(brubank1400.marketStatus).toBe('open');
+
+  const fiwindUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.05,
+  });
+  const fiwindArs = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalBid: 1750,
+  });
+
+  const withoutUltra = computeArbitrageOpportunities({
+    officialUsd: [brubank1400],
+    usdtUsd: [fiwindUsd],
+    usdtArs: [fiwindArs],
+    usdtFees: {},
+    options: { capitalArs: 1_000_000, enabledPlans: [], onlyOperableNow: true },
+  });
+  expect(withoutUltra).toHaveLength(0);
+
+  const withUltra = computeArbitrageOpportunities({
+    officialUsd: [brubank1400],
+    usdtUsd: [fiwindUsd],
+    usdtArs: [fiwindArs],
+    usdtFees: {},
+    options: {
+      capitalArs: 1_000_000,
+      enabledPlans: ['brubank-ultra'],
+      onlyOperableNow: true,
+    },
+  });
+  expect(withUltra).toHaveLength(1);
+  expect(withUltra[0].isOperable).toBe(true);
+  expect(withUltra[0].isUserPlanEligible).toBe(true);
+
+  // Al incluir no operables (onlyOperableNow: false, includeIncompatible: true), Ualá en mantenimiento queda marcada como no operable
+  const withMaint = computeArbitrageOpportunities({
+    officialUsd: [uala0230],
+    usdtUsd: [fiwindUsd],
+    usdtArs: [fiwindArs],
+    usdtFees: {},
+    options: {
+      capitalArs: 1_000_000,
+      onlyOperableNow: false,
+      includeIncompatible: true,
+    },
+  });
+  expect(withMaint).toHaveLength(1);
+  expect(withMaint[0].isOperable).toBe(false);
+  expect(withMaint[0].warnings.some((w) => w.includes('02:00–04:00'))).toBe(
+    true,
+  );
+
+  // 4. Feriados nacionales, horarios efectivos y confianza no verificada (Plus, BNA, Cocos Bank)
+  const holidayMs = Date.parse('2026-03-24T15:00:00.000Z'); // Martes feriado 12:00 ART
+  const bnaHoliday = enrichOfficialUsdQuote({
+    slug: 'banco-nacion',
+    rawName: 'Banco Nación',
+    ask: 1645,
+    bid: 1595,
+    isBank: true,
+    apiIs24x7: false,
+    apiHours: { open: '10:00', close: '17:00' },
+    lastSeenAt: new Date(holidayMs).toISOString(),
+    ageSeconds: 10,
+    isStale: false,
+    url: 'https://www.bna.com.ar/',
+    nowMs: holidayMs,
+  });
+  expect(bnaHoliday.marketStatus).toBe('holiday');
+  expect(bnaHoliday.availabilityConfidence).toBe('confirmed');
+
+  // BNA a las 15:30 ART ya cerró (opera 10:00–15:00 ART aunque ComparaDólar informe 17:00)
+  const at1530ArtMs = Date.parse('2026-12-03T18:30:00.000Z');
+  const bna1530 = enrichOfficialUsdQuote({
+    slug: 'banco-nacion',
+    rawName: 'Banco Nación',
+    ask: 1645,
+    bid: 1595,
+    isBank: true,
+    apiIs24x7: false,
+    apiHours: { open: '10:00', close: '17:00' },
+    lastSeenAt: new Date(at1530ArtMs).toISOString(),
+    ageSeconds: 10,
+    isStale: false,
+    url: 'https://www.bna.com.ar/',
+    nowMs: at1530ArtMs,
+  });
+  expect(bna1530.marketStatus).toBe('closed');
+  expect(bna1530.hoursLabel).toBe('10:00–15:00 ART');
+
+  // Plus Cambio el domingo cerrado pese a is24x7:true en API; Cocos Bank fin de semana queda no verificado
+  const sundayMs = Date.parse('2026-12-06T15:00:00.000Z');
+  const plusSunday = enrichOfficialUsdQuote({
+    slug: 'plus',
+    rawName: 'Plus',
+    ask: 1655,
+    bid: 1615,
+    isBank: false,
+    apiIs24x7: true,
+    apiHours: null,
+    lastSeenAt: new Date(sundayMs).toISOString(),
+    ageSeconds: 10,
+    isStale: false,
+    url: null,
+    nowMs: sundayMs,
+  });
+  expect(plusSunday.marketStatus).toBe('closed');
+  expect(plusSunday.is24x7).toBe(false);
+
+  const cocosSunday = enrichOfficialUsdQuote({
+    slug: 'cocos-bank',
+    rawName: 'Cocos Bank',
+    ask: 1645,
+    bid: 1620,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    lastSeenAt: new Date(sundayMs).toISOString(),
+    ageSeconds: 10,
+    isStale: false,
+    url: null,
+    nowMs: sundayMs,
+  });
+  expect(cocosSunday.availabilityConfidence).toBe('unverified');
+
+  // Clasificación de tier promocional + corrección verificada de usuario ($ 1.670 normal en Brubank)
+  expect(
+    classifyQuoteTier({ slug: 'x', conditions: 'Precio promocional' })
+      .quoteTier,
+  ).toBe('promotional');
+  expect(discoverSubscriptionPlans([brubank1400]).map((p) => p.id)).toContain(
+    'brubank-ultra',
+  );
+
+  const overridden = applyOfficialUsdUserOverrides([brubank1400], {
+    'brubank-ultra': {
+      slug: 'brubank-ultra',
+      ask: 1670,
+      forcedStatus: 'auto',
+      treatAsNormal: true,
+      note: 'Precio normal en app sin Ultra',
+      updatedAt: '2026-12-06T12:00:00.000Z',
+    },
+  });
+  expect(overridden[0].ask).toBe(1670);
+  expect(overridden[0].apiRawAsk).toBe(1645);
+  expect(overridden[0].quoteTier).toBe('normal');
+  expect(overridden[0].hasVerifiedOverride).toBe(true);
+  expect(overridden[0].availabilityConfidence).toBe('confirmed');
+});
+
+test('vueltas y simulador manual: 1 ruta única por combinación de entidades y cálculo manual por entidad/red', () => {
+  const bankA = makeBank({ slug: 'brubank', name: 'Brubank', ask: 1620 });
+  const bankBClosed = makeBank({
+    slug: 'bna',
+    name: 'Banco Nación',
+    ask: 1600,
+    is24x7: false,
+    marketStatus: 'closed',
+  });
+  const fiwindUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.045,
+  });
+  const satoshiArs = makeCrypto({
+    slug: 'satoshitango',
+    name: 'SatoshiTango',
+    totalBid: 1740,
+  });
+  const letsbitArs = makeCrypto({
+    slug: 'letsbit',
+    name: "Let'sBit",
+    totalBid: 1745,
+  });
+
+  const fees: UsdtFeesMap = {
+    fiwind: {
+      TON: {
+        withdraw: 0,
+        time: 1796545010,
+        verified: true,
+        requiresMemo: true,
+      },
+      POLYGON: { withdraw: 0.5, time: 1796545010, verified: true },
+      BSC: { withdraw: 0.5, time: 1796545010, verified: true },
+      TRON: { withdraw: 3, time: 1796545010, verified: true },
+    },
+    satoshitango: {
+      TON: {
+        withdraw: 0.1,
+        time: 1796545010,
+        verified: true,
+        requiresMemo: true,
+      },
+      POLYGON: { withdraw: 0, time: 1796545010, verified: true },
+      BSC: { withdraw: 0, time: 1796545010, verified: true },
+      TRON: { withdraw: 8, time: 1796545010, verified: true },
+    },
+    letsbit: {
+      AVALANCHE: { withdraw: 0.01, time: 1796545010, verified: true },
+    },
+  };
+
+  // Incluso pasando un slug duplicado en la entrada, computeArbitrageOpportunities devuelve estrictamente 1 ruta única por combinación de entidades
+  const routes = computeArbitrageOpportunities({
+    officialUsd: [bankA, bankA],
+    usdtUsd: [fiwindUsd],
+    usdtArs: [satoshiArs],
+    usdtFees: fees,
+    options: { capitalArs: 1_000_000, onlyOperableNow: true },
+  });
+  expect(routes).toHaveLength(1);
+  expect(routes[0].transferNetwork).toBe('TON');
+  expect(routes[0].availableNetworks).toHaveLength(4);
+
+  // evaluateSingleArbitrageRoute evalúa cualquier selección manual (incluso banco cerrado y red alternativa)
+  const manualClosedViaPoly = evaluateSingleArbitrageRoute({
+    bank: bankBClosed,
+    buyUsdt: fiwindUsd,
+    sellUsdt: satoshiArs,
+    usdtFees: fees,
+    capitalArs: 2_000_000,
+    preferredNetwork: 'POLYGON',
+  });
+  expect(manualClosedViaPoly.capitalArs).toBe(2_000_000);
+  expect(manualClosedViaPoly.transferNetwork).toBe('POLYGON');
+  expect(manualClosedViaPoly.withdrawFeeUsdt).toBe(0.5);
+  expect(manualClosedViaPoly.isOperable).toBe(false);
+  expect(manualClosedViaPoly.hasClosedMarket).toBe(true);
+
+  // Combinación manual sin red en común devuelve cryptoTransferType = 'incompatible' y advertencia clara
+  const incompatibleManual = evaluateSingleArbitrageRoute({
+    bank: bankA,
+    buyUsdt: fiwindUsd,
+    sellUsdt: letsbitArs,
+    usdtFees: fees,
+    capitalArs: 1_000_000,
+  });
+  expect(incompatibleManual.cryptoTransferType).toBe('incompatible');
+  expect(incompatibleManual.isOperable).toBe(false);
+  expect(
+    incompatibleManual.warnings.some((w) => w.includes('Sin red USDT común')),
+  ).toBe(true);
+});
+
+test('soporte completo USDC a la par de USDT: comisiones propias, vueltas separadas por moneda y métricas históricas', () => {
+  const rawFees = {
+    fiwind: {
+      USDT: {
+        TON: { withdraw: 0, time: 1796550945 },
+        POL: { withdraw: 0.5, time: 1796550945 },
+      },
+      USDC: {
+        POL: { withdraw: 0.5, time: 1796550946 },
+        SOL: { withdraw: 0.5, time: 1796550946 },
+      },
+    },
+    satoshitango: {
+      USDT: {
+        TON: { withdraw: 0.1, time: 1796550945 },
+        POL: { withdraw: 0, time: 1796550945 },
+      },
+      USDC: {
+        POL: { withdraw: 0, time: 1796550945 },
+        STELLAR: { withdraw: 0, time: 1796550945 },
+      },
+    },
+    lemoncash: {
+      USDC: { XLM: { withdraw: 0, time: 1796550946 } },
+    },
+  };
+
+  const usdcParsed = parseCriptoYaUsdcFees(rawFees);
+  expect(usdcParsed.fiwind.TON).toBeUndefined();
+  expect(usdcParsed.fiwind.POLYGON.withdraw).toBe(0.5);
+  expect(usdcParsed.fiwind.SOLANA.withdraw).toBe(0.5);
+  expect(usdcParsed.lemoncash.STELLAR.withdraw).toBe(0);
+
+  // mergeUsdtFeesSources con coin = 'USDC' NO mezcla redes exclusivas de USDT (como TON bonificada de Fiwind)
+  const usdcMerged = mergeUsdtFeesSources({
+    criptoya: usdcParsed,
+    includeVerifiedDocs: true,
+    coin: 'USDC',
+  });
+  expect(usdcMerged.fiwind.TON).toBeUndefined();
+
+  const bank = makeBank({ slug: 'brubank', name: 'Brubank', ask: 1620 });
+  const fiwindUsdtUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.04,
+  });
+  const satoshiUsdtArs = makeCrypto({
+    slug: 'satoshitango',
+    name: 'SatoshiTango',
+    totalBid: 1730,
+  });
+  const fiwindUsdcUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.02,
+  });
+  const satoshiUsdcArs = makeCrypto({
+    slug: 'satoshitango',
+    name: 'SatoshiTango',
+    totalBid: 1735,
+  });
+
+  // Con mismas entidades (Brubank -> Fiwind -> SatoshiTango), debe generar 2 vueltas distintas (1 USDC y 1 USDT) ordenadas por mejor ganancia
+  const combined = computeArbitrageOpportunities({
+    officialUsd: [bank],
+    usdtUsd: [fiwindUsdtUsd],
+    usdtArs: [satoshiUsdtArs],
+    usdtFees: mergeUsdtFeesSources({
+      criptoya: parseCriptoYaUsdtFees(rawFees),
+      coin: 'USDT',
+    }),
+    usdcUsd: [fiwindUsdcUsd],
+    usdcArs: [satoshiUsdcArs],
+    usdcFees: usdcMerged,
+    options: { capitalArs: 1_000_000, onlyOperableNow: true },
+  });
+
+  expect(combined).toHaveLength(2);
+  expect(combined[0].stablecoin).toBe('USDC');
+  expect(combined[0].transferNetwork).toBe('POLYGON');
+  expect(combined[0].id).toBe('brubank__fiwind__satoshitango__USDC');
+  expect(combined[1].stablecoin).toBe('USDT');
+  expect(combined[1].transferNetwork).toBe('TON');
+  expect(combined[1].id).toBe('brubank__fiwind__satoshitango');
+  expect(combined[0].profitPct).toBeGreaterThan(combined[1].profitPct);
+
+  // Histórico registra muestras y consolida estadísticas separadas para USDT y USDC
+  const snapshot: MarketSnapshot = {
+    fetchedAt: '2026-12-06T15:00:00.000Z',
+    capitalArs: 1_000_000,
+    volumeUsdt: 600,
+    referenceUsdAsk: 1620,
+    cached: false,
+    sources: {
+      comparadolar: {
+        ok: true,
+        status: 'live',
+        updatedAt: '2026-12-06T15:00:00.000Z',
+      },
+      usdtUsd: {
+        ok: true,
+        status: 'live',
+        updatedAt: '2026-12-06T15:00:00.000Z',
+      },
+      usdtArs: {
+        ok: true,
+        status: 'live',
+        updatedAt: '2026-12-06T15:00:00.000Z',
+      },
+      usdcUsd: {
+        ok: true,
+        status: 'live',
+        updatedAt: '2026-12-06T15:00:00.000Z',
+      },
+      usdcArs: {
+        ok: true,
+        status: 'live',
+        updatedAt: '2026-12-06T15:00:00.000Z',
+      },
+      fees: { ok: true, status: 'live', updatedAt: '2026-12-06T15:00:00.000Z' },
+    },
+    officialUsd: [bank],
+    usdtUsd: [fiwindUsdtUsd],
+    usdtArs: [satoshiUsdtArs],
+    usdcUsd: [fiwindUsdcUsd],
+    usdcArs: [satoshiUsdcArs],
+    usdtFees: mergeUsdtFeesSources({
+      criptoya: parseCriptoYaUsdtFees(rawFees),
+      coin: 'USDT',
+    }),
+    usdcFees: usdcMerged,
+    opportunities: combined,
+  };
+
+  const sample = buildStatsSampleFromMarket(
+    snapshot,
+    Date.parse('2026-12-06T15:00:00.000Z'),
+  );
+  expect(sample.returnNoP2pPct).not.toBeNull();
+  expect(sample.usdcReturnNoP2pPct).not.toBeNull();
+  expect(sample.usdcReturnNoP2pPct!).toBeGreaterThan(sample.returnNoP2pPct!);
+  expect(sample.usdcUsdAskNoP2p?.avg).toBeCloseTo(1.02, 4);
+  expect(sample.usdtUsdAskNoP2p?.avg).toBeCloseTo(1.04, 4);
+
+  const rolled = appendStatsSampleAndRollup({
+    live: {
+      intraday: [],
+      dayBufferDateAr: null,
+      dayBuffer: [],
+      updatedAtMs: 0,
+    },
+    daily: [],
+    sample,
+  });
+  const stats = buildMarketStatisticsSnapshot({
+    live: rolled.live,
+    daily: rolled.daily,
+    nowMs: Date.parse('2026-12-06T15:05:00.000Z'),
+    storageMode: 'kv',
+  });
+  expect(stats.returns.noP2p.hourly24h).toHaveLength(1);
+  expect(stats.usdcReturns?.noP2p.hourly24h).toHaveLength(1);
+  expect(stats.prices.usdcUsd?.noP2p.hourly24h[0].avg).toBeCloseTo(1.02, 4);
+  expect(stats.prices.usdcArs?.noP2p.hourly24h[0].avg).toBeCloseTo(1735, 2);
+});
+
+test('Binance P2P USD: filtra solo bancos locales AR y bloquea precios de billeteras internacionales', () => {
+  // 1. parseBinanceP2pLocalUsdPrice ignora AirTM/Prex/BancoHipotecario SV (1.019 / 1.059) y toma banco local AR (1.070)
+  const rawBinanceResponse = {
+    data: [
+      {
+        adv: {
+          price: '1.019',
+          surplusAmount: '4049.78',
+          minSingleTransAmount: '10',
+          maxSingleTransAmount: '5000',
+          isTradable: true,
+          tradeMethods: [{ identifier: 'AirTM' }, { identifier: 'Prex' }],
+        },
+      },
+      {
+        adv: {
+          price: '1.059',
+          surplusAmount: '666.06',
+          minSingleTransAmount: '30',
+          maxSingleTransAmount: '15000',
+          isTradable: true,
+          tradeMethods: [
+            { identifier: 'SkrillMoneybookers' },
+            { identifier: 'BancoHipotecario' },
+          ],
+        },
+      },
+      {
+        adv: {
+          price: '1.070',
+          surplusAmount: '5764.45',
+          minSingleTransAmount: '1000',
+          maxSingleTransAmount: '50000',
+          isTradable: true,
+          tradeMethods: [
+            { identifier: 'SantanderArgentina' },
+            { identifier: 'NaranjaX' },
+            { identifier: 'BankArgentina' },
+            { identifier: 'BancoBrubankNew' },
+          ],
+        },
+      },
+    ],
+  };
+
+  expect(
+    parseBinanceP2pLocalUsdPrice(rawBinanceResponse, {
+      targetUsdAmount: 1800,
+      side: 'buy',
+    }),
+  ).toBe(1.07);
+
+  // 2. Reemplaza el precio contaminado de CriptoYa (1.019 ask / 1.056 bid) por el precio local real (1.070 / 1.057)
+  const nowMs = Date.parse('2026-12-09T15:00:00.000Z');
+  const contaminatedQuotes: CryptoQuote[] = [
+    makeCrypto({
+      slug: 'binancep2p',
+      name: 'Binance P2P',
+      ask: 1.019,
+      totalAsk: 1.019,
+      bid: 1.056,
+      totalBid: 1.056,
+      usdDepositMethod: 'p2p',
+      arsWithdrawMethod: 'p2p',
+    }),
+    makeCrypto({
+      slug: 'fiwind',
+      name: 'Fiwind',
+      ask: 1.062,
+      totalAsk: 1.062,
+      bid: 1.055,
+      totalBid: 1.055,
+      usdDepositMethod: 'cbu_ar',
+      arsWithdrawMethod: 'cvu_cbu',
+    }),
+    makeCrypto({
+      slug: 'belo',
+      name: 'Belo',
+      ask: 1.07,
+      totalAsk: 1.07,
+      bid: 1.053,
+      totalBid: 1.053,
+      usdDepositMethod: 'cbu_ar',
+      arsWithdrawMethod: 'cvu_cbu',
+    }),
+    makeCrypto({
+      slug: 'okexp2p',
+      name: 'OKX P2P',
+      ask: 1.097,
+      totalAsk: 1.097,
+      bid: 1.048,
+      totalBid: 1.048,
+      usdDepositMethod: 'p2p',
+      arsWithdrawMethod: 'p2p',
+    }),
+  ];
+
+  const sanitizedWithBinance = applyLocalArP2pUsdSanitization({
+    quotes: contaminatedQuotes,
+    binanceLocalArQuote: { ask: 1.07, bid: 1.057, fetchedAtMs: nowMs },
+    nowMs,
+  });
+
+  const binanceVerified = sanitizedWithBinance.find(
+    (q) => q.slug === 'binancep2p',
+  )!;
+  expect(binanceVerified.totalAsk).toBe(1.07);
+  expect(binanceVerified.totalBid).toBe(1.057);
+  expect(binanceVerified.usdDepositMethod).toBe('p2p');
+
+  const okxVerified = sanitizedWithBinance.find((q) => q.slug === 'okexp2p')!;
+  expect(okxVerified.totalAsk).toBe(1.097);
+  expect(okxVerified.usdDepositMethod).toBe('p2p');
+
+  // 3. Defensa en profundidad: si Binance P2P no responde, bloquea el 1.019 contaminado y lo excluye de arbitraje local
+  const sanitizedFallback = applyLocalArP2pUsdSanitization({
+    quotes: contaminatedQuotes,
+    binanceLocalArQuote: null,
+    nowMs,
+  });
+  const binanceBlocked = sanitizedFallback.find(
+    (q) => q.slug === 'binancep2p',
+  )!;
+  expect(binanceBlocked.usdDepositMethod).toBe('international');
+
+  const opps = computeArbitrageOpportunities({
+    officialUsd: [
+      makeBank({ slug: 'cocos-bank', name: 'Cocos Bank', ask: 1645 }),
+    ],
+    usdtUsd: sanitizedFallback,
+    usdtArs: [
+      makeCrypto({
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        totalBid: 1747.1,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    usdtFees: {
+      fiwind: { BSC: { withdraw: 0.5, time: 1796829000 } },
+      belo: { BSC: { withdraw: 0.5, time: 1796829000 } },
+      satoshitango: { BSC: { withdraw: 0, time: 1796829000 } },
+    },
+    options: {
+      capitalArs: 3_000_000,
+      onlyOperableNow: true,
+      includeP2p: true,
+      includeIncompatible: false,
+    },
+  });
+
+  expect(opps.some((o) => o.buyUsdt.slug === 'binancep2p')).toBe(false);
+  expect(opps[0].buyUsdt.slug).toBe('fiwind');
+});
+
+function createFakeKv(): KVNamespaceLike {
+  const store = new Map<string, string>();
+  return {
+    async get(key: string, type?: 'text' | 'json') {
+      const val = store.get(key);
+      if (val === undefined) return null;
+      return type === 'json' ? JSON.parse(val) : val;
+    },
+    async put(key: string, value: string) {
+      store.set(key, value);
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+  };
+}
+
+function makeFakeAlertOpp(
+  profitPct: number,
+  isP2pRoute = true,
+): ArbitrageOpportunity {
+  const capitalArs = 1_000_000;
+  const netProfitArs = Math.round(capitalArs * (profitPct / 100));
+  return {
+    id: 'opp-test',
+    stablecoin: 'USDT',
+    bank: makeBank({ slug: 'brubank', name: 'Brubank', ask: 1630 }),
+    buyUsdt: makeCrypto({
+      slug: 'fiwind',
+      name: 'Fiwind',
+      totalAsk: 1.01,
+    }),
+    sellUsdt: makeCrypto({
+      slug: isP2pRoute ? 'binancep2p' : 'satoshitango',
+      name: isP2pRoute ? 'Binance P2P' : 'SatoshiTango',
+      totalBid: 1700,
+    }),
+    capitalArs,
+    usdAcquired: 613.5,
+    usdtAcquiredGross: 607.4,
+    withdrawFeeUsdt: 0,
+    depositFeeUsdt: 0,
+    totalTransferFeeUsdt: 0,
+    transferFeePctOfCapital: 0,
+    usdtNet: 607.4,
+    finalArs: capitalArs + netProfitArs,
+    additionalCostsArs: 0,
+    includedTradingFeesEstArs: 0,
+    netProfitArs,
+    profitPct,
+    usdTransferCompatibility: 'direct',
+    cryptoTransferType: 'onchain',
+    transferNetwork: 'TON',
+    isTransferBonified: true,
+    isTransferVerified: true,
+    transferRequiresMemo: true,
+    transferMinWithdrawUsdt: 1,
+    transferMinDepositUsdt: null,
+    transferMeetsMinimums: true,
+    transferFeeUpdatedAt: null,
+    availableNetworks: [],
+    hasStaleData: false,
+    hasClosedMarket: false,
+    isUserPlanEligible: true,
+    isP2pRoute,
+    isOperable: true,
+    warnings: [],
+  };
+}
+
+test('alertas WhatsApp: máquina de estados anti-spam (0,5 %, escalones +0,3 % y bajada < 0,5 %)', () => {
+  expect(computeProfitTier(0.49)).toBeNull();
+  expect(computeProfitTier(0.5)).toBe(0);
+  expect(computeProfitTier(0.79)).toBe(0);
+  expect(computeProfitTier(0.8)).toBe(1);
+  expect(computeProfitTier(1.09)).toBe(1);
+  expect(computeProfitTier(1.1)).toBe(2);
+  expect(computeProfitTier(1.4)).toBe(3);
+
+  let sub: WhatsappAlertSubscriber = {
+    id: 'sub-1',
+    label: 'Matías',
+    phone: '5491112345678',
+    apiKey: '998877',
+    enabled: true,
+    createdAt: '2026-12-11T10:00:00.000Z',
+    lastAlertState: 'below',
+    lastAlertTier: null,
+    lastNotifiedAt: null,
+    lastNotifiedPct: null,
+    lastEvent: null,
+    lastError: null,
+  };
+
+  const applyDecision = (
+    opp: ArbitrageOpportunity | null,
+  ): ReturnType<typeof evaluateSubscriberAlert> => {
+    const decision = evaluateSubscriberAlert({
+      subscriber: sub,
+      bestOpportunity: opp,
+      nowMs: 1_796_980_000_000,
+    });
+    if (decision.shouldSend) {
+      sub = {
+        ...sub,
+        lastAlertState: decision.nextState,
+        lastAlertTier: decision.nextTier,
+        lastEvent: decision.event,
+      };
+    }
+    return decision;
+  };
+
+  // 0,30 % -> por debajo de 0,5 %, no envía
+  expect(applyDecision(makeFakeAlertOpp(0.3)).shouldSend).toBe(false);
+
+  // 0,54 % -> cruza umbral inicial (tier 0)
+  const cross = applyDecision(makeFakeAlertOpp(0.54));
+  expect(cross.shouldSend).toBe(true);
+  expect(cross.event).toBe('crossed_above');
+  expect(cross.nextTier).toBe(0);
+  expect(cross.message).toContain('+0,54 %');
+  expect(cross.message).toContain('TON');
+
+  // 0,65 % y 0,79 % -> mismo escalón [0,5; 0,8), NO repite mensaje
+  expect(applyDecision(makeFakeAlertOpp(0.65)).shouldSend).toBe(false);
+  expect(applyDecision(makeFakeAlertOpp(0.79)).shouldSend).toBe(false);
+
+  // 0,83 % -> sube al escalón +0,8 % (tier 1)
+  const step1 = applyDecision(makeFakeAlertOpp(0.83));
+  expect(step1.shouldSend).toBe(true);
+  expect(step1.event).toBe('step_up');
+  expect(step1.nextTier).toBe(1);
+
+  // Oscila a 0,72 % (sin bajar de 0,5 %) y vuelve a 0,85 % -> NO repite
+  expect(applyDecision(makeFakeAlertOpp(0.72)).shouldSend).toBe(false);
+  expect(applyDecision(makeFakeAlertOpp(0.85)).shouldSend).toBe(false);
+
+  // 1,12 % -> sube al escalón +1,1 % (tier 2)
+  const step2 = applyDecision(makeFakeAlertOpp(1.12));
+  expect(step2.shouldSend).toBe(true);
+  expect(step2.event).toBe('step_up');
+  expect(step2.nextTier).toBe(2);
+
+  // 0,41 % -> baja de +0,5 %, envía aviso único y resetea a below
+  const dropped = applyDecision(makeFakeAlertOpp(0.41));
+  expect(dropped.shouldSend).toBe(true);
+  expect(dropped.event).toBe('dropped_below');
+  expect(sub.lastAlertState).toBe('below');
+  expect(sub.lastAlertTier).toBeNull();
+
+  // 0,38 % -> sigue below, silencio
+  expect(applyDecision(makeFakeAlertOpp(0.38)).shouldSend).toBe(false);
+
+  // 0,56 % -> vuelve a cruzar +0,5 % tras haber bajado
+  const reCross = applyDecision(makeFakeAlertOpp(0.56));
+  expect(reCross.shouldSend).toBe(true);
+  expect(reCross.event).toBe('crossed_above');
+
+  // Sin vueltas operables estando 'above' -> también dispara dropped_below
+  const droppedNoOpps = applyDecision(null);
+  expect(droppedNoOpps.shouldSend).toBe(true);
+  expect(droppedNoOpps.event).toBe('dropped_below');
+});
+
+test('alertas WhatsApp: validación, enmascarado y parser de respuestas CallMeBot', () => {
+  expect(normalizeWhatsappPhone('+54 9 11 5555-1234')).toBe('5491155551234');
+  expect(normalizeWhatsappPhone('005491155551234')).toBe('5491155551234');
+  expect(normalizeWhatsappPhone('1234')).toBeNull();
+
+  expect(normalizeCallMeBotApiKey(' 123456 ')).toBe('123456');
+  expect(normalizeCallMeBotApiKey('bad key!')).toBeNull();
+
+  expect(maskWhatsappPhone('5491155551234')).toBe('+5491 ••••1234');
+  expect(maskApiKey('9876543')).toBe('•••543');
+
+  const url = buildCallMeBotUrl('5491155551234', 'secret99', 'Hola mundo');
+  expect(url).toBe(
+    'https://api.callmebot.com/whatsapp.php?phone=5491155551234&text=Hola%20mundo&apikey=secret99',
+  );
+
+  expect(isCallMeBotResponseOk(200, 'Message queued').ok).toBe(true);
+  expect(
+    isCallMeBotResponseOk(200, 'ERROR: APIKey is invalid for this number').ok,
+  ).toBe(false);
+  expect(isCallMeBotResponseOk(500, 'Server down').ok).toBe(false);
+
+  const pub = toPublicAlertSubscriber({
+    id: '1',
+    label: 'Test',
+    phone: '5491155551234',
+    apiKey: 'supersecret123',
+    enabled: true,
+    createdAt: '2026-12-11T00:00:00.000Z',
+    lastAlertState: 'below',
+    lastAlertTier: null,
+    lastNotifiedAt: null,
+    lastNotifiedPct: null,
+    lastEvent: null,
+    lastError: null,
+  });
+  expect('apiKey' in pub).toBe(false);
+  expect('phone' in pub).toBe(false);
+  expect(pub.maskedApiKey).toBe('•••123');
+});
+
+test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho P2P 1M ARS', async () => {
+  const kv = createFakeKv();
+  const env: WorkerEnv = {
+    FINANZAS_HISTORY: kv,
+    ASSETS: { fetch: async () => new Response('ok') },
+  };
+
+  const sentCalls: string[] = [];
+  let failCallMeBot = false;
+  const mockFetch: typeof fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    sentCalls.push(url);
+    if (failCallMeBot) {
+      return new Response('ERROR: temporary issue', { status: 200 });
+    }
+    return new Response('Message queued', { status: 200 });
+  };
+
+  // Alta
+  const added = await addAlertSubscriber(
+    env,
+    { phone: '+54 9 11 4444-5555', apiKey: '654321', label: 'Matías' },
+    { fetchImpl: mockFetch, nowMs: 1_796_980_000_000 },
+  );
+  expect(added.ok).toBe(true);
+  if (!added.ok) return;
+  expect(added.welcomeSent).toBe(true);
+  expect(added.subscriber.maskedApiKey).toBe('•••321');
+  expect(sentCalls.length).toBe(1);
+
+  // Duplicado -> 409
+  const dup = await addAlertSubscriber(
+    env,
+    { phone: '5491144445555', apiKey: '999999' },
+    { fetchImpl: mockFetch },
+  );
+  expect(dup.ok).toBe(false);
+  if (!dup.ok) expect(dup.status).toBe(409);
+
+  // Snapshot con oportunidad > 0,5 % incluyendo P2P para $ 1.000.000
+  const buildSnapshotForSellPrice = (sellPriceArs: number): MarketSnapshot => ({
+    fetchedAt: '2026-12-11T12:00:00.000Z',
+    capitalArs: 1_000_000,
+    volumeUsdt: 600,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [makeBank({ slug: 'brubank', name: 'Brubank', ask: 1600 })],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.0,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: [
+      makeCrypto({
+        slug: 'binancep2p',
+        name: 'Binance P2P',
+        totalBid: sellPriceArs,
+        arsWithdrawMethod: 'p2p',
+      }),
+    ],
+    usdtFees: {
+      fiwind: { TON: { withdraw: 0, time: 1796980000 } },
+      binancep2p: { TON: { withdraw: 0, time: 1796980000 } },
+    },
+    opportunities: [],
+  });
+
+  // Si CallMeBot falla, NO avanza lastAlertState y reintenta en el ciclo siguiente
+  failCallMeBot = true;
+  const failedRun = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    buildSnapshotForSellPrice(1612), // +0,75 %
+    { fetchImpl: mockFetch, nowMs: 1_796_980_300_000 },
+  );
+  expect(failedRun.errors).toBe(1);
+  expect(failedRun.sent).toBe(0);
+  let listAfterFail = await getWhatsappAlertsPayload(env);
+  expect(listAfterFail.subscribers[0].lastAlertState).toBe('below');
+  expect(listAfterFail.subscribers[0].lastError).toContain('ERROR');
+
+  // Se recupera CallMeBot -> reintenta y envía tier 0 (+0,75 %)
+  failCallMeBot = false;
+  const okRun = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    buildSnapshotForSellPrice(1612),
+    { fetchImpl: mockFetch, nowMs: 1_796_980_600_000 },
+  );
+  expect(okRun).toEqual({ checked: 1, sent: 1, errors: 0 });
+
+  // Siguiente ciclo sigue en +0,75 % (mismo escalón) -> NO repite
+  const repeatRun = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    buildSnapshotForSellPrice(1612),
+    { fetchImpl: mockFetch, nowMs: 1_796_980_900_000 },
+  );
+  expect(repeatRun).toEqual({ checked: 1, sent: 0, errors: 0 });
+
+  // Sube a +0,90 % (escalón >= +0,80 %) -> envía step_up
+  const stepRun = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    buildSnapshotForSellPrice(1614.4),
+    { fetchImpl: mockFetch, nowMs: 1_796_981_200_000 },
+  );
+  expect(stepRun).toEqual({ checked: 1, sent: 1, errors: 0 });
+
+  // Test manual
+  const testRes = await sendTestAlertToSubscriber(env, added.subscriber.id, {
+    fetchImpl: mockFetch,
+  });
+  expect(testRes.ok).toBe(true);
+
+  // Pausar -> no despacha nada cuando baja
+  const paused = await updateAlertSubscriber(env, {
+    id: added.subscriber.id,
+    enabled: false,
+  });
+  expect(paused.ok).toBe(true);
+  const pausedRun = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    buildSnapshotForSellPrice(1600),
+    { fetchImpl: mockFetch, nowMs: 1_796_981_500_000 },
+  );
+  expect(pausedRun).toEqual({ checked: 0, sent: 0, errors: 0 });
+
+  // Eliminar
+  const deleted = await deleteAlertSubscriber(env, added.subscriber.id);
+  expect(deleted.ok).toBe(true);
+  listAfterFail = await getWhatsappAlertsPayload(env);
+  expect(listAfterFail.subscribers.length).toBe(0);
+});

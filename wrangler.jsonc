@@ -1,0 +1,23 @@
+{
+  "name": "arbitraje-financiero",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-11",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "triggers": {
+    "crons": ["0 9 * * *", "*/5 * * * *"],
+  },
+  "kv_namespaces": [
+    {
+      "binding": "FINANZAS_HISTORY",
+      "id": "5fc7a935b2d6435684e91fe049efb1e1",
+    },
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": true,
+  },
+}
