@@ -8,6 +8,7 @@ import {
   normalizeCallMeBotApiKey,
   normalizeSubscriberLabel,
   normalizeWhatsappPhone,
+  resolveFinanzasPageUrl,
   selectBestAlertOpportunity,
   toPublicAlertSubscriber,
 } from '../src/lib/finanzas/alerts';
@@ -238,11 +239,12 @@ export async function addAlertSubscriber(
 
   let welcomeSent = false;
   let welcomeError: string | null = null;
+  const pageUrl = resolveFinanzasPageUrl(env.PUBLIC_SITE_URL);
   if (input.sendWelcome !== false) {
     const res = await sendCallMeBotMessage(
       created.phone,
       created.apiKey,
-      formatWhatsappTestMessage(created.label, true),
+      formatWhatsappTestMessage(created.label, true, pageUrl),
       options.fetchImpl ?? fetch,
     );
     if (res.ok) {
@@ -354,10 +356,11 @@ export async function sendTestAlertToSubscriber(
   }
 
   const target = subscribers[index];
+  const pageUrl = resolveFinanzasPageUrl(env.PUBLIC_SITE_URL);
   const res = await sendCallMeBotMessage(
     target.phone,
     target.apiKey,
-    formatWhatsappTestMessage(target.label, false),
+    formatWhatsappTestMessage(target.label, false, pageUrl),
     options.fetchImpl ?? fetch,
   );
 
@@ -398,6 +401,7 @@ export async function dispatchWhatsappAlertsForSnapshot(
 
   const nowMs = options.nowMs ?? Date.now();
   const fetchImpl = options.fetchImpl ?? fetch;
+  const pageUrl = resolveFinanzasPageUrl(env.PUBLIC_SITE_URL);
   const bestOpportunity = selectBestAlertOpportunity(snapshot);
   const nextSubscribers = [...subscribers];
   let dirty = false;
@@ -412,6 +416,7 @@ export async function dispatchWhatsappAlertsForSnapshot(
       subscriber: sub,
       bestOpportunity,
       nowMs,
+      pageUrl,
     });
     if (!decision.shouldSend || !decision.message) {
       continue;

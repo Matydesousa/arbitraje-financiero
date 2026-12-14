@@ -30,6 +30,20 @@ export const CALLMEBOT_BOT_PHONE_DIGITS = '34644433804';
 export const CALLMEBOT_WHATSAPP_ACTIVATE_URL = `https://wa.me/${CALLMEBOT_BOT_PHONE_DIGITS}?text=${encodeURIComponent(
   CALLMEBOT_ACTIVATION_PHRASE,
 )}`;
+export const DEFAULT_FINANZAS_PAGE_URL =
+  'https://arbitraje-financiero.matydesousa.workers.dev/finanzas/';
+
+export function resolveFinanzasPageUrl(siteUrl?: string): string {
+  const raw = typeof siteUrl === 'string' ? siteUrl.trim() : '';
+  if (!raw) return DEFAULT_FINANZAS_PAGE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return DEFAULT_FINANZAS_PAGE_URL;
+    return `${parsed.origin}/finanzas/`;
+  } catch {
+    return DEFAULT_FINANZAS_PAGE_URL;
+  }
+}
 
 export function getWhatsappAlertsConfig(): WhatsappAlertsConfigInfo {
   return {
@@ -195,8 +209,15 @@ export function formatWhatsappAlertMessage(params: {
   opportunity: ArbitrageOpportunity | null;
   tierIndex: number | null;
   nowMs?: number;
+  pageUrl?: string;
 }): string {
-  const { event, opportunity, tierIndex, nowMs = Date.now() } = params;
+  const {
+    event,
+    opportunity,
+    tierIndex,
+    nowMs = Date.now(),
+    pageUrl = DEFAULT_FINANZAS_PAGE_URL,
+  } = params;
   const timeText = formatBuenosAiresDateTime(nowMs);
 
   if (event === 'dropped_below') {
@@ -208,6 +229,7 @@ export function formatWhatsappAlertMessage(params: {
       `La rentabilidad bajo de +${ALERT_BASE_PROFIT_PCT.toFixed(2).replace('.', ',')} % para ${formatArs(ALERT_CAPITAL_ARS)}.`,
       `Estado actual: ${currentText}.`,
       `Volveremos a avisarte cuando vuelva a superar +${ALERT_BASE_PROFIT_PCT.toFixed(2).replace('.', ',')} %.`,
+      `Ver panel: ${pageUrl}`,
     ].join('\n');
   }
 
@@ -227,12 +249,14 @@ export function formatWhatsappAlertMessage(params: {
     `Vuelta: ${opp.bank.name} -> ${opp.buyUsdt.name} (${coin}) -> ${opp.sellUsdt.name}${p2pTag}`,
     `Red: ${describeOpportunityNetwork(opp)}`,
     `Proximo aviso si supera ${formatPct(nextThreshold)} o baja de ${formatPct(ALERT_BASE_PROFIT_PCT)}.`,
+    `Ver panel: ${pageUrl}`,
   ].join('\n');
 }
 
 export function formatWhatsappTestMessage(
   label: string,
   isWelcome = false,
+  pageUrl = DEFAULT_FINANZAS_PAGE_URL,
 ): string {
   const prefix = label ? `Hola ${label}: ` : '';
   if (isWelcome) {
@@ -240,11 +264,13 @@ export function formatWhatsappTestMessage(
       `${prefix}Alertas de Finanzas activadas.`,
       `Evaluaremos cada ${ALERT_CHECK_INTERVAL_MINUTES} min la mejor vuelta operable con ${formatArs(ALERT_CAPITAL_ARS)} (incluyendo P2P).`,
       `Avisos al superar +0,50 %, en cada suba de +0,30 % (+0,80 %, +1,10 %...) y al bajar de +0,50 %.`,
+      `Panel: ${pageUrl}`,
     ].join('\n');
   }
   return [
     `${prefix}Mensaje de prueba de Arbitraje Financiero.`,
     `Tu suscripcion para alertas (>= +0,50 % con ${formatArs(ALERT_CAPITAL_ARS)}, incluye P2P) esta funcionando correctamente.`,
+    `Panel: ${pageUrl}`,
   ].join('\n');
 }
 
@@ -257,8 +283,14 @@ export function evaluateSubscriberAlert(params: {
   subscriber: WhatsappAlertSubscriber;
   bestOpportunity: ArbitrageOpportunity | null;
   nowMs?: number;
+  pageUrl?: string;
 }): WhatsappAlertDecision {
-  const { subscriber, bestOpportunity, nowMs = Date.now() } = params;
+  const {
+    subscriber,
+    bestOpportunity,
+    nowMs = Date.now(),
+    pageUrl = DEFAULT_FINANZAS_PAGE_URL,
+  } = params;
 
   if (!subscriber.enabled) {
     return {
@@ -286,6 +318,7 @@ export function evaluateSubscriberAlert(params: {
           opportunity: bestOpportunity,
           tierIndex: currentTier,
           nowMs,
+          pageUrl,
         }),
         nextState: 'above',
         nextTier: currentTier,
@@ -310,6 +343,7 @@ export function evaluateSubscriberAlert(params: {
         opportunity: bestOpportunity,
         tierIndex: null,
         nowMs,
+        pageUrl,
       }),
       nextState: 'below',
       nextTier: null,
@@ -326,6 +360,7 @@ export function evaluateSubscriberAlert(params: {
         opportunity: bestOpportunity,
         tierIndex: currentTier,
         nowMs,
+        pageUrl,
       }),
       nextState: 'above',
       nextTier: currentTier,
