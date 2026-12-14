@@ -1,31 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import finance from '../worker/index';
 import type { WorkerEnv, WorkerExecutionContext } from '../worker/env';
-import legacy from '../../worker/legacy-finanzas';
 
 const oldOrigin = 'https://portfolio.matydesousa.workers.dev';
 const newOrigin = 'https://arbitraje-financiero.matydesousa.workers.dev';
-
-test('las rutas antiguas redirigen a Finanzas conservando idioma y sección', async () => {
-  const assets = { fetch: async () => new Response('Portfolio') };
-  for (const [oldPath, newPath] of [
-    ['/finanzas', '/finanzas/'],
-    ['/en/finanzas/?seccion=historico', '/en/finanzas/?seccion=historico'],
-    ['/finanzas/?seccion=//example.com', '/finanzas/'],
-  ]) {
-    const response = await legacy.fetch(new Request(oldOrigin + oldPath), {
-      ASSETS: assets,
-    });
-    expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe(newOrigin + newPath);
-  }
-  const oldApi = await legacy.fetch(
-    new Request(oldOrigin + '/api/auth/login'),
-    { ASSETS: assets },
-  );
-  expect(await oldApi.text()).toBe('Portfolio');
-});
 
 test('el Worker nuevo protege el panel y la API, y lleva al usuario a su sección tras el login', async () => {
   const assetsRequested: string[] = [];
@@ -115,10 +93,12 @@ test('el navegador recupera las preferencias guardadas desde el origen anterior'
     },
     { oldOrigin, key, preferences },
   );
-  const bridge = await readFile(
-    new URL('../../public/finanzas-preferencias.html', import.meta.url),
-    'utf8',
-  );
+  const bridge = `<script>
+    window.opener.postMessage(
+      { type: 'finanzas-preferences-v1', preferences: localStorage.getItem('finanzas-preferences-v1') },
+      'https://arbitraje-financiero.matydesousa.workers.dev',
+    );
+  </script>`;
   await context.route(oldOrigin + '/finanzas-preferencias.html', (route) =>
     route.fulfill({ body: bridge, contentType: 'text/html' }),
   );

@@ -85,6 +85,8 @@ const t = getFinanzasCopy(locale);
         {t.signIn}
       </button>
     </form>
+  </main>
+  <footer class="finance-preferences">
     <button
       class="fin-btn finance-import"
       type="button"
@@ -97,7 +99,7 @@ const t = getFinanzasCopy(locale);
       {t.restorePreferences}
     </button>
     <p class="finance-import-status" role="status"></p>
-  </main>
+  </footer>
   <script>
     import { initializeFinanceLogin } from '../scripts/finance-login';
     initializeFinanceLogin();

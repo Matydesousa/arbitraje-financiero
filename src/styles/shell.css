@@ -234,9 +234,14 @@ img {
   background: #8bb9ff20;
   color: var(--accent);
 }
+.finance-login-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
 .finance-login {
   width: min(420px, calc(100% - 32px));
-  margin: clamp(32px, 10vh, 96px) auto;
+  margin: clamp(32px, 10vh, 96px) auto clamp(20px, 5vh, 48px);
   padding: clamp(16px, 5vw, 28px);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -257,8 +262,11 @@ img {
 .finance-auth-submit {
   width: 100%;
 }
-.finance-import.fin-btn {
-  margin-top: 18px;
+.finance-preferences {
+  align-self: flex-end;
+  max-inline-size: min(25rem, calc(100% - 32px));
+  margin: auto 16px 16px;
+  text-align: end;
 }
 .finance-import[hidden] {
   display: none;

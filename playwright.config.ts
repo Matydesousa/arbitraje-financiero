@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
@@ -13,8 +12,7 @@ export default defineConfig({
       : undefined,
   },
   webServer: {
-    command: 'npm run dev:finanzas',
-    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    command: 'npm run dev',
     url: 'http://127.0.0.1:4322',
     reuseExistingServer: !process.env.CI,
   },

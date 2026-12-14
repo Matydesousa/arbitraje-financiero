@@ -25,7 +25,7 @@ const languagePath = dashboard ? dashboardPath : loginPath;
     <title>{t.mainTitle}</title>
     <meta name="description" content={t.pageDescription} />
   </head>
-  <body>
+  <body class:list={{ 'finance-login-page': !dashboard }}>
     <a class="skip-link" href="#contenido">
       {t.skipToContent}
     </a>

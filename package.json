@@ -1,0 +1,31 @@
+{
+  "name": "arbitraje-financiero",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --host 127.0.0.1 --port 4322",
+    "check": "astro check",
+    "build": "astro build",
+    "dev:worker": "npm run build && npx --yes wrangler@4.149.0 dev --local --port 8787",
+    "test": "playwright test",
+    "deploy": "npm run build && npx --yes wrangler@4.149.0 deploy",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.0",
+    "astro": "^7.3.8"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10",
+    "@playwright/test": "^1.64.0",
+    "@types/node": "^24.19.1",
+    "prettier": "^3.9.9",
+    "prettier-plugin-astro": "^1.1.0",
+    "typescript": "^6.0.3"
+  }
+}
