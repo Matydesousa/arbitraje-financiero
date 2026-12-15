@@ -1,8 +1,8 @@
 import {
   CRYPTO_AGING_THRESHOLD_SECONDS,
   CRYPTO_STALE_THRESHOLD_SECONDS,
-  STALE_THRESHOLD_SECONDS,
   bucketVolumeUsdt,
+  isOfficialUsdQuoteStale,
 } from '../src/lib/finanzas/arbitrage';
 import {
   mergeUsdtFeesSources,
@@ -264,9 +264,7 @@ function normalizeComparaDolar(
       }
     }
 
-    const isStale =
-      Boolean(item.stale) ||
-      (ageSeconds !== null && ageSeconds > STALE_THRESHOLD_SECONDS);
+    const isStale = isOfficialUsdQuoteStale(ageSeconds, Boolean(item.stale));
 
     const rawName =
       typeof item.prettyName === 'string' && item.prettyName.trim()

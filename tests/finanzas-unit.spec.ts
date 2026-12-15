@@ -5,6 +5,7 @@ import {
   computeArbitrageOpportunities,
   evaluateBuenosAiresMarketStatus,
   evaluateSingleArbitrageRoute,
+  isOfficialUsdQuoteStale,
   resolveCryptoTransfer,
   sortCryptoQuotes,
   sortOfficialUsdQuotes,
@@ -3353,4 +3354,104 @@ test('alertas WhatsApp worker service: consulta snapshot por bucket de volumen s
   expect(requestedCapitals).toEqual([4_000_000]);
   expect(res).toEqual({ checked: 1, sent: 0, errors: 0 });
   expect(sentCalls).toHaveLength(0);
+});
+
+test('vigencia de dólar oficial: admite hasta 1 hora en horario abierto y descarta al superar 1h o llegar al cierre', () => {
+  // 12:15 ART (martes hábil, Banco del Sol 10:00–15:00 ART abierto)
+  const openNowMs = Date.parse('2026-12-15T15:15:00.000Z');
+  // 15:05 ART (martes hábil, Banco del Sol cerrado desde las 15:00 ART)
+  const closedNowMs = Date.parse('2026-12-15T18:05:00.000Z');
+
+  // 1. 34 minutos sin actualizar en horario abierto: sigue vigente aunque upstream marque stale
+  expect(isOfficialUsdQuoteStale(2040, true)).toBe(false);
+  // 2. 61 minutos sin actualizar (> 1 hora): pasa a desactualizada
+  expect(isOfficialUsdQuoteStale(3660, false)).toBe(true);
+  // 3. Sin lastSeenAt (ageSeconds null): respeta el flag del upstream
+  expect(isOfficialUsdQuoteStale(null, true)).toBe(true);
+  expect(isOfficialUsdQuoteStale(null, false)).toBe(false);
+
+  const buyFiwind = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.0,
+    usdDepositMethod: 'cbu_ar',
+  });
+  const sellSatoshitango = makeCrypto({
+    slug: 'satoshitango',
+    name: 'SatoshiTango',
+    totalBid: 1750,
+    arsWithdrawMethod: 'cvu_cbu',
+  });
+  const fees = {
+    fiwind: { TON: { withdraw: 0, time: 1797345000 } },
+    satoshitango: { TON: { withdraw: 0, time: 1797345000 } },
+  };
+
+  const openBank34Min = enrichOfficialUsdQuote({
+    slug: 'banco-del-sol',
+    rawName: 'Banco del Sol',
+    ask: 1642,
+    bid: 1590,
+    isBank: true,
+    apiIs24x7: false,
+    apiHours: { open: '10:00', close: '15:00' },
+    conditions: null,
+    lastSeenAt: new Date(openNowMs - 2040 * 1000).toISOString(),
+    ageSeconds: 2040,
+    isStale: isOfficialUsdQuoteStale(2040, true),
+    url: 'https://www.bancodelsol.com/',
+    nowMs: openNowMs,
+  });
+  expect(openBank34Min.marketStatus).toBe('open');
+  expect(openBank34Min.isStale).toBe(false);
+
+  const openRoute = evaluateSingleArbitrageRoute({
+    bank: openBank34Min,
+    buyUsdt: buyFiwind,
+    sellUsdt: sellSatoshitango,
+    usdtFees: fees,
+    capitalArs: 1_000_000,
+  });
+  expect(openRoute.isOperable).toBe(true);
+
+  const openBank61Min = {
+    ...openBank34Min,
+    ageSeconds: 3660,
+    isStale: isOfficialUsdQuoteStale(3660, false),
+  };
+  const staleRoute = evaluateSingleArbitrageRoute({
+    bank: openBank61Min,
+    buyUsdt: buyFiwind,
+    sellUsdt: sellSatoshitango,
+    usdtFees: fees,
+    capitalArs: 1_000_000,
+  });
+  expect(staleRoute.isOperable).toBe(false);
+
+  // Al llegar al cierre (15:05 ART), incluso con 1 minuto de antigüedad deja de ser operable
+  const closedBank1Min = enrichOfficialUsdQuote({
+    slug: 'banco-del-sol',
+    rawName: 'Banco del Sol',
+    ask: 1642,
+    bid: 1590,
+    isBank: true,
+    apiIs24x7: false,
+    apiHours: { open: '10:00', close: '15:00' },
+    conditions: null,
+    lastSeenAt: new Date(closedNowMs - 60 * 1000).toISOString(),
+    ageSeconds: 60,
+    isStale: isOfficialUsdQuoteStale(60, false),
+    url: 'https://www.bancodelsol.com/',
+    nowMs: closedNowMs,
+  });
+  expect(closedBank1Min.isStale).toBe(false);
+  expect(closedBank1Min.marketStatus).toBe('closed');
+  const closedRoute = evaluateSingleArbitrageRoute({
+    bank: closedBank1Min,
+    buyUsdt: buyFiwind,
+    sellUsdt: sellSatoshitango,
+    usdtFees: fees,
+    capitalArs: 1_000_000,
+  });
+  expect(closedRoute.isOperable).toBe(false);
 });

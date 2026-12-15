@@ -20,10 +20,20 @@ import type {
   UsdtNetworkFee,
 } from './types';
 
-export const STALE_THRESHOLD_SECONDS = 900; // 15 minutos
+export const STALE_THRESHOLD_SECONDS = 3600; // 1 hora
 export const AGING_THRESHOLD_SECONDS = 300; // 5 minutos
 export const CRYPTO_STALE_THRESHOLD_SECONDS = 300; // 5 minutos
 export const CRYPTO_AGING_THRESHOLD_SECONDS = 120; // 2 minutos
+
+export function isOfficialUsdQuoteStale(
+  ageSeconds: number | null,
+  upstreamStale: boolean,
+): boolean {
+  if (ageSeconds !== null) {
+    return ageSeconds > STALE_THRESHOLD_SECONDS;
+  }
+  return upstreamStale;
+}
 
 const WEEKDAY_INDEX: Record<string, number> = {
   Mon: 1,
