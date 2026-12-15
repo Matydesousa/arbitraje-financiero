@@ -9,7 +9,7 @@ import {
   normalizeSubscriberLabel,
   normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
-  selectBestAlertOpportunity,
+  selectBestAlertOpportunities,
   toPublicAlertSubscriber,
 } from '../src/lib/finanzas/alerts';
 import type {
@@ -402,7 +402,8 @@ export async function dispatchWhatsappAlertsForSnapshot(
   const nowMs = options.nowMs ?? Date.now();
   const fetchImpl = options.fetchImpl ?? fetch;
   const pageUrl = resolveFinanzasPageUrl(env.PUBLIC_SITE_URL);
-  const bestOpportunity = selectBestAlertOpportunity(snapshot);
+  const { withP2p: bestOpportunity, withoutP2p: bestNonP2pOpportunity } =
+    selectBestAlertOpportunities(snapshot);
   const nextSubscribers = [...subscribers];
   let dirty = false;
   let sent = 0;
@@ -415,6 +416,7 @@ export async function dispatchWhatsappAlertsForSnapshot(
     const decision = evaluateSubscriberAlert({
       subscriber: sub,
       bestOpportunity,
+      bestNonP2pOpportunity,
       nowMs,
       pageUrl,
     });

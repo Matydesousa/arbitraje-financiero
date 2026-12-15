@@ -15,8 +15,10 @@ export const finanzasCopy = {
     authUnavailable: 'No se pudo contactar al servidor de autenticación.',
     restorePreferences: 'Recuperar preferencias del portfolio',
     preferencesRestored: 'Se recuperaron las preferencias de este navegador.',
-    preferencesMissing: 'Este navegador no tiene preferencias guardadas en el portfolio.',
-    preferencesUnavailable: 'No se pudieron recuperar las preferencias. Revisá si se bloqueó la ventana e intentá de nuevo.',
+    preferencesMissing:
+      'Este navegador no tiene preferencias guardadas en el portfolio.',
+    preferencesUnavailable:
+      'No se pudieron recuperar las preferencias. Revisá si se bloqueó la ventana e intentá de nuevo.',
     pageDescription:
       'Panel privado de análisis de mercado, catálogo de entidades y estadísticas de arbitraje.',
     navAria: 'Secciones de finanzas',
@@ -325,8 +327,10 @@ export const finanzasCopy = {
     authUnavailable: 'The authentication server is unavailable.',
     restorePreferences: 'Restore preferences from the portfolio',
     preferencesRestored: 'Preferences were restored for this browser.',
-    preferencesMissing: 'This browser has no saved preferences on the portfolio.',
-    preferencesUnavailable: 'Preferences could not be restored. Check whether the popup was blocked and try again.',
+    preferencesMissing:
+      'This browser has no saved preferences on the portfolio.',
+    preferencesUnavailable:
+      'Preferences could not be restored. Check whether the popup was blocked and try again.',
     pageDescription:
       'Private dashboard for market analysis, regulated entities catalog, and arbitrage statistics.',
     navAria: 'Finance sections',

@@ -1,4 +1,9 @@
-import { dashboardPath, loginPath, sectionSearch, sessionRequiredPath } from '../src/lib/routes';
+import {
+  dashboardPath,
+  loginPath,
+  sectionSearch,
+  sessionRequiredPath,
+} from '../src/lib/routes';
 import {
   addAlertSubscriber,
   deleteAlertSubscriber,
@@ -64,10 +69,12 @@ function withPrivatePageHeaders(response: Response): Response {
 }
 
 function privateRedirect(path: string, url: URL): Response {
-  return withPrivatePageHeaders(new Response(null, {
-    status: 302,
-    headers: { Location: new URL(path, url).toString() },
-  }));
+  return withPrivatePageHeaders(
+    new Response(null, {
+      status: 302,
+      headers: { Location: new URL(path, url).toString() },
+    }),
+  );
 }
 
 async function authenticateRequest(request: Request, env: WorkerEnv) {
@@ -282,7 +289,10 @@ const handler: WorkerHandler = {
       }
 
       if (readOnly) {
-        return jsonResponse({ error: 'Las alertas están en modo de solo lectura.' }, 503);
+        return jsonResponse(
+          { error: 'Las alertas están en modo de solo lectura.' },
+          503,
+        );
       }
 
       let body: Record<string, unknown> = {};
@@ -344,7 +354,10 @@ const handler: WorkerHandler = {
       }
 
       if (readOnly) {
-        return jsonResponse({ error: 'Las alertas están en modo de solo lectura.' }, 503);
+        return jsonResponse(
+          { error: 'Las alertas están en modo de solo lectura.' },
+          503,
+        );
       }
 
       let body: Record<string, unknown> = {};
@@ -398,7 +411,9 @@ const handler: WorkerHandler = {
       return privateRedirect(dashboard + sectionSearch(url), url);
     }
     const page = new URL(isDashboard ? dashboard : login, url);
-    return withPrivatePageHeaders(await env.ASSETS.fetch(new Request(page, request)));
+    return withPrivatePageHeaders(
+      await env.ASSETS.fetch(new Request(page, request)),
+    );
   },
 
   async scheduled(event: WorkerScheduledEvent, env: WorkerEnv): Promise<void> {

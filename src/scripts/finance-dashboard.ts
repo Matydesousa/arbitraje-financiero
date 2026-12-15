@@ -1798,7 +1798,9 @@ export function initializeFinanceDashboard(): void {
       );
 
       if (response.status === 401) {
-        window.location.assign(sessionRequiredPath(locale, new URL(window.location.href)));
+        window.location.assign(
+          sessionRequiredPath(locale, new URL(window.location.href)),
+        );
         return;
       }
 

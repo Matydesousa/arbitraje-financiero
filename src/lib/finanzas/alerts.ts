@@ -1,10 +1,5 @@
 import { computeArbitrageOpportunities } from './arbitrage';
-import {
-  formatArs,
-  formatBuenosAiresDateTime,
-  formatPct,
-  formatSignedArs,
-} from './format';
+import { formatPct } from './format';
 import { getNetworkDisplayLabel } from './networks';
 import type {
   ArbitrageOpportunity,
@@ -188,25 +183,93 @@ export function tierThresholdPct(
 function describeOpportunityNetwork(opp: ArbitrageOpportunity): string {
   const coin = opp.stablecoin ?? 'USDT';
   if (opp.cryptoTransferType === 'same_platform') {
-    return 'Misma plataforma ($ 0)';
+    return 'Misma plataforma';
   }
   if (opp.cryptoTransferType === 'internal') {
-    return 'Transferencia interna ($ 0)';
+    return 'Interna (gratis)';
   }
   if (opp.transferNetwork) {
     const label = getNetworkDisplayLabel(opp.transferNetwork);
     const feeText =
       opp.totalTransferFeeUsdt <= 0
-        ? 'bonificada ($ 0)'
+        ? 'gratis'
         : `${opp.totalTransferFeeUsdt.toFixed(2)} ${coin}`;
     return `${label} (${feeText})`;
   }
-  return 'Red sin confirmar';
+  return 'Red a confirmar';
+}
+
+const BA_SHORT_TIME_FORMATTER = new Intl.DateTimeFormat('es-AR', {
+  timeZone: 'America/Argentina/Buenos_Aires',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+const ARS_ROUNDED_FORMATTER = new Intl.NumberFormat('es-AR', {
+  style: 'currency',
+  currency: 'ARS',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+function formatShortArtTime(nowMs: number): string {
+  const date = new Date(nowMs);
+  if (Number.isNaN(date.getTime())) return '—';
+  return `${BA_SHORT_TIME_FORMATTER.format(date)} ART`;
+}
+
+function formatArsRounded(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  return ARS_ROUNDED_FORMATTER.format(Math.round(value));
+}
+
+function formatSignedArsRounded(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  const rounded = Math.round(value);
+  const absFormatted = ARS_ROUNDED_FORMATTER.format(Math.abs(rounded));
+  if (rounded > 0) return `+${absFormatted}`;
+  if (rounded < 0) return `-${absFormatted}`;
+  return absFormatted;
+}
+
+function formatRouteSummaryLine(opp: ArbitrageOpportunity): string {
+  const coin = opp.stablecoin ?? 'USDT';
+  return `${opp.bank.name} → ${opp.buyUsdt.name} (${coin}) → ${opp.sellUsdt.name} · ${describeOpportunityNetwork(opp)}`;
+}
+
+function formatRouteBlock(
+  label: string,
+  opp: ArbitrageOpportunity | null,
+  sameAsMain = false,
+): string {
+  if (sameAsMain) {
+    return `*${label}:* misma vuelta (sin P2P ya es la mejor)`;
+  }
+  if (!opp) {
+    return `*${label}:* sin vueltas operables`;
+  }
+  return `*${label}:* *${formatPct(opp.profitPct)}* (${formatSignedArsRounded(opp.netProfitArs)})\n${formatRouteSummaryLine(opp)}`;
+}
+
+function formatDroppedRouteLine(
+  label: string,
+  opp: ArbitrageOpportunity | null,
+  sameAsMain = false,
+): string {
+  if (sameAsMain) {
+    return `*${label}:* misma vuelta`;
+  }
+  if (!opp) {
+    return `*${label}:* sin vueltas operables`;
+  }
+  return `*${label}:* ${formatPct(opp.profitPct)} (${formatSignedArsRounded(opp.netProfitArs)}) · ${opp.bank.name} → ${opp.buyUsdt.name} → ${opp.sellUsdt.name}`;
 }
 
 export function formatWhatsappAlertMessage(params: {
   event: WhatsappAlertEventType;
   opportunity: ArbitrageOpportunity | null;
+  nonP2pOpportunity?: ArbitrageOpportunity | null;
   tierIndex: number | null;
   nowMs?: number;
   pageUrl?: string;
@@ -214,42 +277,47 @@ export function formatWhatsappAlertMessage(params: {
   const {
     event,
     opportunity,
+    nonP2pOpportunity = null,
     tierIndex,
     nowMs = Date.now(),
     pageUrl = DEFAULT_FINANZAS_PAGE_URL,
   } = params;
-  const timeText = formatBuenosAiresDateTime(nowMs);
+  const timeText = formatShortArtTime(nowMs);
+  const capitalText = formatArsRounded(
+    opportunity?.capitalArs ?? ALERT_CAPITAL_ARS,
+  );
+  const nonP2pSameAsMain = Boolean(
+    opportunity && nonP2pOpportunity && nonP2pOpportunity.id === opportunity.id,
+  );
 
   if (event === 'dropped_below') {
-    const currentText = opportunity
-      ? `${formatPct(opportunity.profitPct)} (${opportunity.bank.name} -> ${opportunity.buyUsdt.name} -> ${opportunity.sellUsdt.name})`
-      : 'sin vueltas operables en este momento';
     return [
-      `Alerta Finanzas (${timeText})`,
-      `La rentabilidad bajo de +${ALERT_BASE_PROFIT_PCT.toFixed(2).replace('.', ',')} % para ${formatArs(ALERT_CAPITAL_ARS)}.`,
-      `Estado actual: ${currentText}.`,
-      `Volveremos a avisarte cuando vuelva a superar +${ALERT_BASE_PROFIT_PCT.toFixed(2).replace('.', ',')} %.`,
-      `Ver panel: ${pageUrl}`,
+      `📉 *Bajó de ${formatPct(ALERT_BASE_PROFIT_PCT)}* · ${timeText}`,
+      `Capital: ${capitalText}`,
+      '',
+      formatDroppedRouteLine('Con P2P', opportunity),
+      formatDroppedRouteLine('Sin P2P', nonP2pOpportunity, nonP2pSameAsMain),
+      '',
+      pageUrl,
     ].join('\n');
   }
 
   const opp = opportunity!;
-  const coin = opp.stablecoin ?? 'USDT';
-  const nextThreshold = tierThresholdPct((tierIndex ?? 0) + 1);
   const currentThreshold = tierThresholdPct(tierIndex ?? 0);
-  const p2pTag = opp.isP2pRoute ? ' [P2P]' : '';
   const header =
     event === 'step_up'
-      ? `Subio el rendimiento (supero ${formatPct(currentThreshold)})`
-      : `Alerta Finanzas (>= ${formatPct(ALERT_BASE_PROFIT_PCT)})`;
+      ? `📈 *Subió sobre ${formatPct(currentThreshold)}* · ${timeText}`
+      : `🚀 *Oportunidad de arbitraje* · ${timeText}`;
 
   return [
-    `${header} · ${timeText}`,
-    `Rendimiento: ${formatPct(opp.profitPct)} (${formatSignedArs(opp.netProfitArs)}) con ${formatArs(opp.capitalArs)}`,
-    `Vuelta: ${opp.bank.name} -> ${opp.buyUsdt.name} (${coin}) -> ${opp.sellUsdt.name}${p2pTag}`,
-    `Red: ${describeOpportunityNetwork(opp)}`,
-    `Proximo aviso si supera ${formatPct(nextThreshold)} o baja de ${formatPct(ALERT_BASE_PROFIT_PCT)}.`,
-    `Ver panel: ${pageUrl}`,
+    header,
+    `Capital: ${capitalText}`,
+    '',
+    formatRouteBlock('Con P2P', opp),
+    '',
+    formatRouteBlock('Sin P2P', nonP2pOpportunity, nonP2pSameAsMain),
+    '',
+    pageUrl,
   ].join('\n');
 }
 
@@ -258,36 +326,40 @@ export function formatWhatsappTestMessage(
   isWelcome = false,
   pageUrl = DEFAULT_FINANZAS_PAGE_URL,
 ): string {
-  const prefix = label ? `Hola ${label}: ` : '';
+  const greeting = label ? `Hola ${label}, ` : '';
   if (isWelcome) {
     return [
-      `${prefix}Alertas de Finanzas activadas.`,
-      `Evaluaremos cada ${ALERT_CHECK_INTERVAL_MINUTES} min la mejor vuelta operable con ${formatArs(ALERT_CAPITAL_ARS)} (incluyendo P2P).`,
-      `Avisos al superar +0,50 %, en cada suba de +0,30 % (+0,80 %, +1,10 %...) y al bajar de +0,50 %.`,
-      `Panel: ${pageUrl}`,
+      '✅ *Alertas activadas*',
+      `${greeting ? `${greeting}revisamos` : 'Revisamos'} cada ${ALERT_CHECK_INTERVAL_MINUTES} min la mejor vuelta con ${formatArsRounded(ALERT_CAPITAL_ARS)} (con y sin P2P).`,
+      `Te avisamos al superar +0,50 %, en cada suba de +0,30 % y si vuelve a bajar.`,
+      '',
+      pageUrl,
     ].join('\n');
   }
   return [
-    `${prefix}Mensaje de prueba de Arbitraje Financiero.`,
-    `Tu suscripcion para alertas (>= +0,50 % con ${formatArs(ALERT_CAPITAL_ARS)}, incluye P2P) esta funcionando correctamente.`,
-    `Panel: ${pageUrl}`,
+    '✅ *Prueba de alerta*',
+    `${greeting ? `${greeting}tus` : 'Tus'} alertas de Arbitraje Financiero están funcionando bien.`,
+    '',
+    pageUrl,
   ].join('\n');
 }
 
 /**
  * Máquina de estados anti-spam por suscriptor:
- * - Solo dispara al cruzar >= 0,5 %, al subir de escalón (+0,3 %) o al bajar < 0,5 %.
- * - Nunca repite alertas en el mismo escalón ni si oscila sin bajar de 0,5 %.
+ * - El disparador sigue siendo únicamente la mejor vuelta con P2P (>= 0,5 %, saltos +0,3 %, bajada < 0,5 %).
+ * - Cada aviso muestra el rendimiento Con P2P y Sin P2P como referencia rápida.
  */
 export function evaluateSubscriberAlert(params: {
   subscriber: WhatsappAlertSubscriber;
   bestOpportunity: ArbitrageOpportunity | null;
+  bestNonP2pOpportunity?: ArbitrageOpportunity | null;
   nowMs?: number;
   pageUrl?: string;
 }): WhatsappAlertDecision {
   const {
     subscriber,
     bestOpportunity,
+    bestNonP2pOpportunity = null,
     nowMs = Date.now(),
     pageUrl = DEFAULT_FINANZAS_PAGE_URL,
   } = params;
@@ -316,6 +388,7 @@ export function evaluateSubscriberAlert(params: {
         message: formatWhatsappAlertMessage({
           event: 'crossed_above',
           opportunity: bestOpportunity,
+          nonP2pOpportunity: bestNonP2pOpportunity,
           tierIndex: currentTier,
           nowMs,
           pageUrl,
@@ -341,6 +414,7 @@ export function evaluateSubscriberAlert(params: {
       message: formatWhatsappAlertMessage({
         event: 'dropped_below',
         opportunity: bestOpportunity,
+        nonP2pOpportunity: bestNonP2pOpportunity,
         tierIndex: null,
         nowMs,
         pageUrl,
@@ -358,6 +432,7 @@ export function evaluateSubscriberAlert(params: {
       message: formatWhatsappAlertMessage({
         event: 'step_up',
         opportunity: bestOpportunity,
+        nonP2pOpportunity: bestNonP2pOpportunity,
         tierIndex: currentTier,
         nowMs,
         pageUrl,
@@ -376,8 +451,9 @@ export function evaluateSubscriberAlert(params: {
   };
 }
 
-export function selectBestAlertOpportunity(
+function selectBestForMode(
   snapshot: MarketSnapshot,
+  includeP2p: boolean,
 ): ArbitrageOpportunity | null {
   const opportunities = computeArbitrageOpportunities({
     officialUsd: snapshot.officialUsd,
@@ -389,7 +465,7 @@ export function selectBestAlertOpportunity(
     usdcFees: snapshot.usdcFees ?? {},
     options: {
       capitalArs: ALERT_CAPITAL_ARS,
-      includeP2p: true,
+      includeP2p,
       onlyOperableNow: true,
       includeIncompatible: false,
       enabledPlans: [],
@@ -397,4 +473,26 @@ export function selectBestAlertOpportunity(
     },
   });
   return opportunities[0] ?? null;
+}
+
+export function selectBestAlertOpportunity(
+  snapshot: MarketSnapshot,
+): ArbitrageOpportunity | null {
+  return selectBestForMode(snapshot, true);
+}
+
+export function selectBestNonP2pAlertOpportunity(
+  snapshot: MarketSnapshot,
+): ArbitrageOpportunity | null {
+  return selectBestForMode(snapshot, false);
+}
+
+export function selectBestAlertOpportunities(snapshot: MarketSnapshot): {
+  withP2p: ArbitrageOpportunity | null;
+  withoutP2p: ArbitrageOpportunity | null;
+} {
+  return {
+    withP2p: selectBestAlertOpportunity(snapshot),
+    withoutP2p: selectBestNonP2pAlertOpportunity(snapshot),
+  };
 }

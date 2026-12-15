@@ -2211,7 +2211,7 @@ function makeFakeAlertOpp(
   const capitalArs = 1_000_000;
   const netProfitArs = Math.round(capitalArs * (profitPct / 100));
   return {
-    id: 'opp-test',
+    id: isP2pRoute ? 'opp-test-p2p' : 'opp-test-direct',
     stablecoin: 'USDT',
     bank: makeBank({ slug: 'brubank', name: 'Brubank', ask: 1630 }),
     buyUsdt: makeCrypto({
@@ -2283,10 +2283,12 @@ test('alertas WhatsApp: máquina de estados anti-spam (0,5 %, escalones +0,3 % y
 
   const applyDecision = (
     opp: ArbitrageOpportunity | null,
+    nonP2pOpp: ArbitrageOpportunity | null = null,
   ): ReturnType<typeof evaluateSubscriberAlert> => {
     const decision = evaluateSubscriberAlert({
       subscriber: sub,
       bestOpportunity: opp,
+      bestNonP2pOpportunity: nonP2pOpp,
       nowMs: 1_796_980_000_000,
     });
     if (decision.shouldSend) {
@@ -2303,25 +2305,37 @@ test('alertas WhatsApp: máquina de estados anti-spam (0,5 %, escalones +0,3 % y
   // 0,30 % -> por debajo de 0,5 %, no envía
   expect(applyDecision(makeFakeAlertOpp(0.3)).shouldSend).toBe(false);
 
-  // 0,54 % -> cruza umbral inicial (tier 0)
-  const cross = applyDecision(makeFakeAlertOpp(0.54));
+  // 0,54 % -> cruza umbral inicial (tier 0) mostrando Con P2P y Sin P2P sin textos sobrantes
+  const cross = applyDecision(
+    makeFakeAlertOpp(0.54, true),
+    makeFakeAlertOpp(0.32, false),
+  );
   expect(cross.shouldSend).toBe(true);
   expect(cross.event).toBe('crossed_above');
   expect(cross.nextTier).toBe(0);
-  expect(cross.message).toContain('+0,54 %');
+  expect(cross.message).toContain('*Con P2P:* *+0,54 %*');
+  expect(cross.message).toContain('*Sin P2P:* *+0,32 %*');
   expect(cross.message).toContain('TON');
-  expect(cross.message).toContain(`Ver panel: ${DEFAULT_FINANZAS_PAGE_URL}`);
+  expect(cross.message).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(cross.message).not.toContain('Proximo aviso');
+  expect(cross.message).not.toContain('Ver panel:');
 
   // 0,65 % y 0,79 % -> mismo escalón [0,5; 0,8), NO repite mensaje
   expect(applyDecision(makeFakeAlertOpp(0.65)).shouldSend).toBe(false);
   expect(applyDecision(makeFakeAlertOpp(0.79)).shouldSend).toBe(false);
 
   // 0,83 % -> sube al escalón +0,8 % (tier 1)
-  const step1 = applyDecision(makeFakeAlertOpp(0.83));
+  const step1 = applyDecision(
+    makeFakeAlertOpp(0.83, true),
+    makeFakeAlertOpp(0.51, false),
+  );
   expect(step1.shouldSend).toBe(true);
   expect(step1.event).toBe('step_up');
   expect(step1.nextTier).toBe(1);
-  expect(step1.message).toContain(`Ver panel: ${DEFAULT_FINANZAS_PAGE_URL}`);
+  expect(step1.message).toContain('Subió sobre +0,80 %');
+  expect(step1.message).toContain('*Sin P2P:* *+0,51 %*');
+  expect(step1.message).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(step1.message).not.toContain('Ver panel:');
 
   // Oscila a 0,72 % (sin bajar de 0,5 %) y vuelve a 0,85 % -> NO repite
   expect(applyDecision(makeFakeAlertOpp(0.72)).shouldSend).toBe(false);
@@ -2334,10 +2348,16 @@ test('alertas WhatsApp: máquina de estados anti-spam (0,5 %, escalones +0,3 % y
   expect(step2.nextTier).toBe(2);
 
   // 0,41 % -> baja de +0,5 %, envía aviso único y resetea a below
-  const dropped = applyDecision(makeFakeAlertOpp(0.41));
+  const dropped = applyDecision(
+    makeFakeAlertOpp(0.41, true),
+    makeFakeAlertOpp(0.22, false),
+  );
   expect(dropped.shouldSend).toBe(true);
   expect(dropped.event).toBe('dropped_below');
-  expect(dropped.message).toContain(`Ver panel: ${DEFAULT_FINANZAS_PAGE_URL}`);
+  expect(dropped.message).toContain('*Con P2P:* +0,41 %');
+  expect(dropped.message).toContain('*Sin P2P:* +0,22 %');
+  expect(dropped.message).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(dropped.message).not.toContain('Ver panel:');
   expect(sub.lastAlertState).toBe('below');
   expect(sub.lastAlertTier).toBeNull();
 
@@ -2434,9 +2454,9 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
   expect(added.welcomeSent).toBe(true);
   expect(added.subscriber.maskedApiKey).toBe('•••321');
   expect(sentCalls.length).toBe(1);
-  expect(decodeURIComponent(sentCalls[0])).toContain(
-    `Panel: ${DEFAULT_FINANZAS_PAGE_URL}`,
-  );
+  const welcomeMsg = decodeURIComponent(sentCalls[0]);
+  expect(welcomeMsg).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(welcomeMsg).not.toContain('Panel:');
 
   // Duplicado -> 409
   const dup = await addAlertSubscriber(
@@ -2447,7 +2467,7 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
   expect(dup.ok).toBe(false);
   if (!dup.ok) expect(dup.status).toBe(409);
 
-  // Snapshot con oportunidad > 0,5 % incluyendo P2P para $ 1.000.000
+  // Snapshot con oportunidad > 0,5 % incluyendo P2P y alternativa sin P2P para $ 1.000.000
   const buildSnapshotForSellPrice = (sellPriceArs: number): MarketSnapshot => ({
     fetchedAt: '2026-12-11T12:00:00.000Z',
     capitalArs: 1_000_000,
@@ -2476,10 +2496,17 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
         totalBid: sellPriceArs,
         arsWithdrawMethod: 'p2p',
       }),
+      makeCrypto({
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        totalBid: sellPriceArs - 4,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
     ],
     usdtFees: {
       fiwind: { TON: { withdraw: 0, time: 1796980000 } },
       binancep2p: { TON: { withdraw: 0, time: 1796980000 } },
+      satoshitango: { TON: { withdraw: 0, time: 1796980000 } },
     },
     opportunities: [],
   });
@@ -2497,7 +2524,7 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
   expect(listAfterFail.subscribers[0].lastAlertState).toBe('below');
   expect(listAfterFail.subscribers[0].lastError).toContain('ERROR');
 
-  // Se recupera CallMeBot -> reintenta y envía tier 0 (+0,75 %)
+  // Se recupera CallMeBot -> reintenta y envía tier 0 (+0,75 %) con Con P2P + Sin P2P
   failCallMeBot = false;
   const okRun = await dispatchWhatsappAlertsForSnapshot(
     env,
@@ -2505,9 +2532,13 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
     { fetchImpl: mockFetch, nowMs: 1_796_980_600_000 },
   );
   expect(okRun).toEqual({ checked: 1, sent: 1, errors: 0 });
-  expect(decodeURIComponent(sentCalls[sentCalls.length - 1])).toContain(
-    `Ver panel: ${DEFAULT_FINANZAS_PAGE_URL}`,
-  );
+  const dispatchedMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  expect(dispatchedMsg).toContain('*Con P2P:* *+0,75 %*');
+  expect(dispatchedMsg).toContain('Binance P2P');
+  expect(dispatchedMsg).toContain('*Sin P2P:* *+0,50 %*');
+  expect(dispatchedMsg).toContain('SatoshiTango');
+  expect(dispatchedMsg).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(dispatchedMsg).not.toContain('Ver panel:');
 
   // Siguiente ciclo sigue en +0,75 % (mismo escalón) -> NO repite
   const repeatRun = await dispatchWhatsappAlertsForSnapshot(
@@ -2530,9 +2561,9 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
     fetchImpl: mockFetch,
   });
   expect(testRes.ok).toBe(true);
-  expect(decodeURIComponent(sentCalls[sentCalls.length - 1])).toContain(
-    `Panel: ${DEFAULT_FINANZAS_PAGE_URL}`,
-  );
+  const testMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  expect(testMsg).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(testMsg).not.toContain('Panel:');
 
   // Pausar -> no despacha nada cuando baja
   const paused = await updateAlertSubscriber(env, {
