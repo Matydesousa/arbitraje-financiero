@@ -1,14 +1,42 @@
-import { tierThresholdPct } from '../lib/finanzas/alerts';
-import { formatBuenosAiresDateTime, formatPct } from '../lib/finanzas/format';
+import {
+  DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  normalizeAlertPreferences,
+  tierThresholdPct,
+  validateAlertPreferencesInput,
+} from '../lib/finanzas/alerts';
+import {
+  formatBuenosAiresDateTime,
+  formatPct,
+  parseArgentineNumber,
+  parseDecimalInput,
+} from '../lib/finanzas/format';
 import { getFinanzasCopy } from '../lib/finanzas/i18n';
 import type {
+  WhatsappAlertP2pMode,
+  WhatsappAlertPreferences,
   WhatsappAlertPublicSubscriber,
   WhatsappAlertsListResponse,
 } from '../lib/finanzas/types';
 
+export interface SelectedPlatformsSnapshot {
+  selectedBanks: string[] | null;
+  selectedExchanges: string[] | null;
+  enabledPlans: string[];
+}
+
 export interface WhatsappAlertsController {
   refresh(): Promise<void>;
+  syncCurrentPlatforms(next: SelectedPlatformsSnapshot): void;
 }
+
+const ARS_INT_FORMATTER = new Intl.NumberFormat('es-AR', {
+  maximumFractionDigits: 0,
+});
+
+const PCT_INPUT_FORMATTER = new Intl.NumberFormat('es-AR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -21,10 +49,23 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function formatCapitalFieldValue(capitalArs: number): string {
+  return ARS_INT_FORMATTER.format(Math.round(capitalArs));
+}
+
+function formatPctFieldValue(value: number): string {
+  return PCT_INPUT_FORMATTER.format(value);
+}
+
+function formatCapitalCompact(capitalArs: number): string {
+  return `$ ${ARS_INT_FORMATTER.format(Math.round(capitalArs))}`;
+}
+
 export function createWhatsappAlertsController(options: {
   locale: 'es' | 'en';
+  getSelectedPlatforms?: () => SelectedPlatformsSnapshot;
 }): WhatsappAlertsController {
-  const { locale } = options;
+  const { locale, getSelectedPlatforms } = options;
   const copy = getFinanzasCopy(locale);
 
   const detailsEl = document.getElementById(
@@ -46,6 +87,35 @@ export function createWhatsappAlertsController(options: {
   const apiKeyInput = document.getElementById(
     'fin-wa-apikey',
   ) as HTMLInputElement | null;
+  const modeWithP2pRadio = document.getElementById(
+    'fin-wa-mode-with-p2p',
+  ) as HTMLInputElement | null;
+  const modeWithoutP2pRadio = document.getElementById(
+    'fin-wa-mode-without-p2p',
+  ) as HTMLInputElement | null;
+  const basePctInput = document.getElementById(
+    'fin-wa-base-pct',
+  ) as HTMLInputElement | null;
+  const stepPctInput = document.getElementById(
+    'fin-wa-step-pct',
+  ) as HTMLInputElement | null;
+  const capitalInput = document.getElementById(
+    'fin-wa-capital',
+  ) as HTMLInputElement | null;
+  const quietEnabledCheck = document.getElementById(
+    'fin-wa-quiet-enabled',
+  ) as HTMLInputElement | null;
+  const quietRangeEl = document.getElementById('fin-wa-quiet-range');
+  const quietStartInput = document.getElementById(
+    'fin-wa-quiet-start',
+  ) as HTMLInputElement | null;
+  const quietEndInput = document.getElementById(
+    'fin-wa-quiet-end',
+  ) as HTMLInputElement | null;
+  const usePlatformsCheck = document.getElementById(
+    'fin-wa-use-platforms',
+  ) as HTMLInputElement | null;
+  const platformsHintEl = document.getElementById('fin-wa-platforms-hint');
   const welcomeCheck = document.getElementById(
     'fin-wa-send-welcome',
   ) as HTMLInputElement | null;
@@ -58,6 +128,10 @@ export function createWhatsappAlertsController(options: {
   let subscribers: WhatsappAlertPublicSubscriber[] = [];
   let hasLoadedOnce = false;
   let isLoadingList = false;
+  let editingSubscriberId: string | null = null;
+  let currentPlatforms: SelectedPlatformsSnapshot = getSelectedPlatforms
+    ? getSelectedPlatforms()
+    : { selectedBanks: null, selectedExchanges: null, enabledPlans: [] };
 
   function setFeedback(
     text: string | null,
@@ -75,6 +149,91 @@ export function createWhatsappAlertsController(options: {
     feedbackEl.hidden = false;
   }
 
+  function clearFieldInvalid(input: HTMLElement | null): void {
+    input?.removeAttribute('aria-invalid');
+  }
+
+  function markFieldInvalid(input: HTMLElement | null): void {
+    if (!input) return;
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  }
+
+  function describePlatformsSelection(
+    selection: Pick<
+      SelectedPlatformsSnapshot,
+      'selectedBanks' | 'selectedExchanges'
+    >,
+  ): string {
+    if (
+      selection.selectedBanks === null &&
+      selection.selectedExchanges === null
+    ) {
+      return copy.allEnabled;
+    }
+    const banksText =
+      selection.selectedBanks === null
+        ? copy.allEnabled
+        : `${selection.selectedBanks.length} ${copy.waBanksShort}`;
+    const exchText =
+      selection.selectedExchanges === null
+        ? copy.allEnabled
+        : `${selection.selectedExchanges.length} ${copy.waExchangesShort}`;
+    return `${banksText} · ${exchText}`;
+  }
+
+  function updatePlatformsHint(): void {
+    if (!platformsHintEl) return;
+    const banksEmpty =
+      currentPlatforms.selectedBanks !== null &&
+      currentPlatforms.selectedBanks.length === 0;
+    const exchEmpty =
+      currentPlatforms.selectedExchanges !== null &&
+      currentPlatforms.selectedExchanges.length === 0;
+
+    if (banksEmpty || exchEmpty) {
+      platformsHintEl.textContent = copy.waPlatformsEmptyWarn;
+      platformsHintEl.dataset.tone = 'warning';
+      return;
+    }
+
+    delete platformsHintEl.dataset.tone;
+    if (
+      currentPlatforms.selectedBanks === null &&
+      currentPlatforms.selectedExchanges === null
+    ) {
+      platformsHintEl.textContent = copy.waPlatformsAllHint;
+      return;
+    }
+
+    platformsHintEl.textContent = `${copy.waPlatformsSelectedHintPrefix} ${describePlatformsSelection(currentPlatforms)}.`;
+  }
+
+  function syncQuietRangeVisibility(): void {
+    if (!quietEnabledCheck || !quietRangeEl) return;
+    const enabled = quietEnabledCheck.checked;
+    quietRangeEl.hidden = !enabled;
+    quietEnabledCheck.setAttribute('aria-expanded', enabled ? 'true' : 'false');
+  }
+
+  function resetCreatePreferencesInputs(): void {
+    const def = DEFAULT_WHATSAPP_ALERT_PREFERENCES;
+    if (modeWithP2pRadio) modeWithP2pRadio.checked = true;
+    if (modeWithoutP2pRadio) modeWithoutP2pRadio.checked = false;
+    if (basePctInput)
+      basePctInput.value = formatPctFieldValue(def.baseProfitPct);
+    if (stepPctInput)
+      stepPctInput.value = formatPctFieldValue(def.stepProfitPct);
+    if (capitalInput)
+      capitalInput.value = formatCapitalFieldValue(def.capitalArs);
+    if (quietEnabledCheck) quietEnabledCheck.checked = false;
+    if (quietStartInput) quietStartInput.value = def.quietStartArt;
+    if (quietEndInput) quietEndInput.value = def.quietEndArt;
+    if (usePlatformsCheck) usePlatformsCheck.checked = false;
+    syncQuietRangeVisibility();
+    updatePlatformsHint();
+  }
+
   function updateSummary(): void {
     if (!summaryEl) return;
     const activeCount = subscribers.filter((sub) => sub.enabled).length;
@@ -86,12 +245,17 @@ export function createWhatsappAlertsController(options: {
   }
 
   function formatSubscriberStatus(sub: WhatsappAlertPublicSubscriber): string {
+    const prefs = normalizeAlertPreferences(sub.preferences);
     const base =
       sub.lastAlertState === 'above' && sub.lastAlertTier !== null
         ? `${copy.waStatusAbovePrefix} ${formatPct(
-            tierThresholdPct(sub.lastAlertTier),
+            tierThresholdPct(
+              sub.lastAlertTier,
+              prefs.baseProfitPct,
+              prefs.stepProfitPct,
+            ),
           )}`
-        : copy.waStatusBelow;
+        : `${copy.waStatusBelowPrefix} ${formatPct(prefs.baseProfitPct)}`;
 
     if (!sub.lastNotifiedAt || sub.lastNotifiedPct === null) {
       return base;
@@ -99,6 +263,402 @@ export function createWhatsappAlertsController(options: {
     return `${base} · ${copy.waLastSentPrefix} ${formatPct(
       sub.lastNotifiedPct,
     )} (${formatBuenosAiresDateTime(sub.lastNotifiedAt)})`;
+  }
+
+  function buildRulePills(prefs: WhatsappAlertPreferences): HTMLElement {
+    const row = el('div', 'fin-wa-item-rules');
+
+    const modeBadge = el(
+      'span',
+      'fin-badge fin-wa-rule-pill',
+      prefs.p2pMode === 'without_p2p' ? copy.waModeWithoutP2p : 'Con P2P',
+    );
+    modeBadge.dataset.tone =
+      prefs.p2pMode === 'without_p2p' ? 'accent' : 'neutral';
+    row.appendChild(modeBadge);
+
+    row.appendChild(
+      el(
+        'span',
+        'fin-badge fin-wa-rule-pill fin-num',
+        `≥ ${formatPct(prefs.baseProfitPct)} (+${formatPct(prefs.stepProfitPct, false)})`,
+      ),
+    );
+
+    row.appendChild(
+      el(
+        'span',
+        'fin-badge fin-wa-rule-pill fin-num',
+        formatCapitalCompact(prefs.capitalArs),
+      ),
+    );
+
+    if (prefs.quietHoursEnabled) {
+      const quietPill = el(
+        'span',
+        'fin-badge fin-wa-rule-pill fin-num',
+        `${copy.waQuietBadgePrefix} ${prefs.quietStartArt}–${prefs.quietEndArt} ART`,
+      );
+      quietPill.dataset.tone = 'neutral';
+      row.appendChild(quietPill);
+    }
+
+    if (prefs.useMyPlatforms) {
+      const hasNarrowed =
+        prefs.selectedBanks !== null || prefs.selectedExchanges !== null;
+      const platLabel = hasNarrowed
+        ? `${copy.waPlatformsTag} (${describePlatformsSelection(prefs)})`
+        : copy.waPlatformsTag;
+      const platPill = el('span', 'fin-badge fin-wa-rule-pill', platLabel);
+      platPill.dataset.tone = 'accent';
+      row.appendChild(platPill);
+    }
+
+    return row;
+  }
+
+  function parseAndValidatePreferences(inputs: {
+    p2pMode: WhatsappAlertP2pMode;
+    basePctEl: HTMLInputElement | null;
+    stepPctEl: HTMLInputElement | null;
+    capitalEl: HTMLInputElement | null;
+    quietEnabledEl: HTMLInputElement | null;
+    quietStartEl: HTMLInputElement | null;
+    quietEndEl: HTMLInputElement | null;
+    usePlatformsEl: HTMLInputElement | null;
+    platformSnapshot: SelectedPlatformsSnapshot;
+  }): WhatsappAlertPreferences | null {
+    const basePct = parseDecimalInput(inputs.basePctEl?.value ?? '', {
+      allowZero: false,
+      singleSepAsDecimal: true,
+    });
+    if (basePct === null) {
+      const validation = validateAlertPreferencesInput({ baseProfitPct: -1 });
+      setFeedback(
+        validation.ok ? copy.waLoadError : validation.error,
+        'negative',
+      );
+      markFieldInvalid(inputs.basePctEl);
+      return null;
+    }
+
+    const stepPct = parseDecimalInput(inputs.stepPctEl?.value ?? '', {
+      allowZero: false,
+      singleSepAsDecimal: true,
+    });
+    if (stepPct === null) {
+      const validation = validateAlertPreferencesInput({ stepProfitPct: -1 });
+      setFeedback(
+        validation.ok ? copy.waLoadError : validation.error,
+        'negative',
+      );
+      markFieldInvalid(inputs.stepPctEl);
+      return null;
+    }
+
+    const capitalArs = parseArgentineNumber(inputs.capitalEl?.value ?? '');
+    if (capitalArs === null) {
+      const validation = validateAlertPreferencesInput({ capitalArs: 0 });
+      setFeedback(
+        validation.ok ? copy.waLoadError : validation.error,
+        'negative',
+      );
+      markFieldInvalid(inputs.capitalEl);
+      return null;
+    }
+
+    const quietHoursEnabled = inputs.quietEnabledEl?.checked ?? false;
+    const quietStartArt = inputs.quietStartEl?.value ?? '23:00';
+    const quietEndArt = inputs.quietEndEl?.value ?? '08:00';
+    const useMyPlatforms = inputs.usePlatformsEl?.checked ?? false;
+
+    const candidate = {
+      p2pMode: inputs.p2pMode,
+      baseProfitPct: basePct,
+      stepProfitPct: stepPct,
+      capitalArs,
+      quietHoursEnabled,
+      quietStartArt,
+      quietEndArt,
+      useMyPlatforms,
+      selectedBanks: useMyPlatforms
+        ? inputs.platformSnapshot.selectedBanks
+        : null,
+      selectedExchanges: useMyPlatforms
+        ? inputs.platformSnapshot.selectedExchanges
+        : null,
+      enabledPlans: useMyPlatforms ? inputs.platformSnapshot.enabledPlans : [],
+    };
+
+    const validation = validateAlertPreferencesInput(candidate);
+    if (!validation.ok) {
+      setFeedback(validation.error, 'negative');
+      if (validation.error.includes('umbral')) {
+        markFieldInvalid(inputs.basePctEl);
+      } else if (validation.error.includes('escalón')) {
+        markFieldInvalid(inputs.stepPctEl);
+      } else if (validation.error.includes('capital')) {
+        markFieldInvalid(inputs.capitalEl);
+      } else if (
+        validation.error.includes('silencioso') ||
+        validation.error.includes('hora')
+      ) {
+        markFieldInvalid(inputs.quietStartEl);
+      } else if (validation.error.includes('Mis plataformas')) {
+        markFieldInvalid(inputs.usePlatformsEl);
+      }
+      return null;
+    }
+
+    return validation.preferences;
+  }
+
+  function buildEditForm(sub: WhatsappAlertPublicSubscriber): HTMLFormElement {
+    const prefs = normalizeAlertPreferences(sub.preferences);
+    let draftPlatforms: SelectedPlatformsSnapshot = prefs.useMyPlatforms
+      ? {
+          selectedBanks: prefs.selectedBanks,
+          selectedExchanges: prefs.selectedExchanges,
+          enabledPlans: prefs.enabledPlans,
+        }
+      : { ...currentPlatforms };
+
+    const editForm = el('form', 'fin-wa-edit-form');
+    editForm.id = `fin-wa-edit-${sub.id}`;
+    editForm.noValidate = true;
+
+    const grid = el('div', 'fin-wa-edit-grid');
+
+    const labelField = el('div', 'fin-field');
+    const labelLbl = el('label', undefined, copy.waLabelInput);
+    const labelInputId = `fin-wa-edit-label-${sub.id}`;
+    labelLbl.htmlFor = labelInputId;
+    const editLabelInput = el('input', 'fin-input');
+    editLabelInput.id = labelInputId;
+    editLabelInput.type = 'text';
+    editLabelInput.maxLength = 40;
+    editLabelInput.value = sub.label;
+    editLabelInput.placeholder = copy.waLabelPlaceholder;
+    labelField.append(labelLbl, editLabelInput);
+
+    const baseField = el('div', 'fin-field');
+    const baseLbl = el('label', undefined, copy.waBasePctLabel);
+    const baseInputId = `fin-wa-edit-base-${sub.id}`;
+    baseLbl.htmlFor = baseInputId;
+    const baseWrap = el('div', 'fin-input-wrap');
+    const basePrefix = el('span', 'fin-input-prefix', '%');
+    basePrefix.setAttribute('aria-hidden', 'true');
+    const editBaseInput = el('input', 'fin-input fin-num');
+    editBaseInput.id = baseInputId;
+    editBaseInput.type = 'text';
+    editBaseInput.inputMode = 'decimal';
+    editBaseInput.value = formatPctFieldValue(prefs.baseProfitPct);
+    baseWrap.append(basePrefix, editBaseInput);
+    baseField.append(baseLbl, baseWrap);
+
+    const stepField = el('div', 'fin-field');
+    const stepLbl = el('label', undefined, copy.waStepPctLabel);
+    const stepInputId = `fin-wa-edit-step-${sub.id}`;
+    stepLbl.htmlFor = stepInputId;
+    const stepWrap = el('div', 'fin-input-wrap');
+    const stepPrefix = el('span', 'fin-input-prefix', '+%');
+    stepPrefix.setAttribute('aria-hidden', 'true');
+    const editStepInput = el('input', 'fin-input fin-num');
+    editStepInput.id = stepInputId;
+    editStepInput.type = 'text';
+    editStepInput.inputMode = 'decimal';
+    editStepInput.value = formatPctFieldValue(prefs.stepProfitPct);
+    stepWrap.append(stepPrefix, editStepInput);
+    stepField.append(stepLbl, stepWrap);
+
+    const capField = el('div', 'fin-field');
+    const capLbl = el('label', undefined, copy.waCapitalLabel);
+    const capInputId = `fin-wa-edit-capital-${sub.id}`;
+    capLbl.htmlFor = capInputId;
+    const capWrap = el('div', 'fin-input-wrap');
+    const capPrefix = el('span', 'fin-input-prefix', '$');
+    capPrefix.setAttribute('aria-hidden', 'true');
+    const editCapInput = el('input', 'fin-input fin-num');
+    editCapInput.id = capInputId;
+    editCapInput.type = 'text';
+    editCapInput.inputMode = 'decimal';
+    editCapInput.value = formatCapitalFieldValue(prefs.capitalArs);
+    capWrap.append(capPrefix, editCapInput);
+    capField.append(capLbl, capWrap);
+
+    grid.append(labelField, baseField, stepField, capField);
+
+    const modeFieldset = el('fieldset', 'fin-wa-radio-fieldset');
+    modeFieldset.appendChild(el('legend', undefined, copy.waModeLabel));
+    const radioRow = el('div', 'fin-wa-radio-row');
+    const radioName = `edit-p2p-${sub.id}`;
+
+    const optWith = el('label', 'fin-wa-radio-option');
+    const radioWith = document.createElement('input');
+    radioWith.type = 'radio';
+    radioWith.name = radioName;
+    radioWith.value = 'with_p2p';
+    radioWith.checked = prefs.p2pMode === 'with_p2p';
+    optWith.append(radioWith, el('span', undefined, copy.waModeWithP2p));
+
+    const optWithout = el('label', 'fin-wa-radio-option');
+    const radioWithout = document.createElement('input');
+    radioWithout.type = 'radio';
+    radioWithout.name = radioName;
+    radioWithout.value = 'without_p2p';
+    radioWithout.checked = prefs.p2pMode === 'without_p2p';
+    optWithout.append(
+      radioWithout,
+      el('span', undefined, copy.waModeWithoutP2p),
+    );
+
+    radioRow.append(optWith, optWithout);
+    modeFieldset.appendChild(radioRow);
+
+    const togglesGrid = el('div', 'fin-wa-toggles-grid');
+
+    const quietBox = el('div', 'fin-wa-toggle-box');
+    const quietLabel = el('label', 'fin-checkbox-line');
+    const editQuietCheck = document.createElement('input');
+    editQuietCheck.type = 'checkbox';
+    editQuietCheck.checked = prefs.quietHoursEnabled;
+    quietLabel.append(
+      editQuietCheck,
+      el('span', undefined, copy.waQuietHoursCheck),
+    );
+
+    const editQuietRange = el('div', 'fin-wa-quiet-range');
+    editQuietRange.hidden = !prefs.quietHoursEnabled;
+    const quietInputs = el('div', 'fin-wa-quiet-inputs');
+
+    const startField = el('div', 'fin-field');
+    const startLbl = el('label', undefined, copy.waQuietStartLabel);
+    const startId = `fin-wa-edit-qstart-${sub.id}`;
+    startLbl.htmlFor = startId;
+    const editStartInput = el('input', 'fin-input fin-num');
+    editStartInput.id = startId;
+    editStartInput.type = 'time';
+    editStartInput.value = prefs.quietStartArt;
+    startField.append(startLbl, editStartInput);
+
+    const endField = el('div', 'fin-field');
+    const endLbl = el('label', undefined, copy.waQuietEndLabel);
+    const endId = `fin-wa-edit-qend-${sub.id}`;
+    endLbl.htmlFor = endId;
+    const editEndInput = el('input', 'fin-input fin-num');
+    editEndInput.id = endId;
+    editEndInput.type = 'time';
+    editEndInput.value = prefs.quietEndArt;
+    endField.append(endLbl, editEndInput);
+
+    quietInputs.append(startField, endField);
+    editQuietRange.append(
+      quietInputs,
+      el('small', 'fin-field-hint', copy.waQuietHint),
+    );
+    editQuietCheck.addEventListener('change', () => {
+      editQuietRange.hidden = !editQuietCheck.checked;
+      clearFieldInvalid(editStartInput);
+    });
+    quietBox.append(quietLabel, editQuietRange);
+
+    const platBox = el('div', 'fin-wa-toggle-box');
+    const platLabel = el('label', 'fin-checkbox-line');
+    const editUsePlatCheck = document.createElement('input');
+    editUsePlatCheck.type = 'checkbox';
+    editUsePlatCheck.checked = prefs.useMyPlatforms;
+    platLabel.append(
+      editUsePlatCheck,
+      el('span', undefined, copy.waUsePlatformsCheck),
+    );
+
+    const platHint = el(
+      'small',
+      'fin-field-hint',
+      `${copy.waPlatformsSavedLabel} ${describePlatformsSelection(draftPlatforms)}`,
+    );
+    const syncPlatBtn = el(
+      'button',
+      'fin-btn fin-btn-sm',
+      copy.waPlatformsSyncBtn,
+    );
+    syncPlatBtn.type = 'button';
+    syncPlatBtn.hidden = !prefs.useMyPlatforms;
+
+    editUsePlatCheck.addEventListener('change', () => {
+      clearFieldInvalid(editUsePlatCheck);
+      if (editUsePlatCheck.checked && !prefs.useMyPlatforms) {
+        draftPlatforms = { ...currentPlatforms };
+      }
+      syncPlatBtn.hidden = !editUsePlatCheck.checked;
+      platHint.textContent = editUsePlatCheck.checked
+        ? `${copy.waPlatformsSavedLabel} ${describePlatformsSelection(draftPlatforms)}`
+        : copy.waPlatformsAllHint;
+    });
+
+    syncPlatBtn.addEventListener('click', () => {
+      const latest = getSelectedPlatforms
+        ? getSelectedPlatforms()
+        : currentPlatforms;
+      currentPlatforms = latest;
+      draftPlatforms = { ...latest };
+      platHint.textContent = `${copy.waPlatformsSyncedFeedback} (${describePlatformsSelection(draftPlatforms)})`;
+      clearFieldInvalid(editUsePlatCheck);
+    });
+
+    platBox.append(platLabel, platHint, syncPlatBtn);
+    togglesGrid.append(quietBox, platBox);
+
+    const editActions = el('div', 'fin-wa-edit-actions');
+    const saveBtn = el(
+      'button',
+      'fin-btn fin-btn-primary fin-btn-sm',
+      copy.waSaveBtn,
+    );
+    saveBtn.type = 'submit';
+    const cancelBtn = el('button', 'fin-btn fin-btn-sm', copy.waCancelBtn);
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', () => {
+      editingSubscriberId = null;
+      renderList();
+    });
+    editActions.append(saveBtn, cancelBtn);
+
+    for (const input of [
+      editBaseInput,
+      editStepInput,
+      editCapInput,
+      editStartInput,
+      editEndInput,
+    ]) {
+      input.addEventListener('input', () => clearFieldInvalid(input));
+    }
+
+    editForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const nextPrefs = parseAndValidatePreferences({
+        p2pMode: radioWithout.checked ? 'without_p2p' : 'with_p2p',
+        basePctEl: editBaseInput,
+        stepPctEl: editStepInput,
+        capitalEl: editCapInput,
+        quietEnabledEl: editQuietCheck,
+        quietStartEl: editStartInput,
+        quietEndEl: editEndInput,
+        usePlatformsEl: editUsePlatCheck,
+        platformSnapshot: draftPlatforms,
+      });
+      if (!nextPrefs) return;
+
+      void handleSaveEdit(
+        sub.id,
+        editLabelInput.value.trim(),
+        nextPrefs,
+        saveBtn,
+      );
+    });
+
+    editForm.append(grid, modeFieldset, togglesGrid, editActions);
+    return editForm;
   }
 
   function renderList(): void {
@@ -117,6 +677,9 @@ export function createWhatsappAlertsController(options: {
     }
 
     for (const sub of subscribers) {
+      const prefs = normalizeAlertPreferences(sub.preferences);
+      const isEditing = editingSubscriberId === sub.id;
+
       const row = el('article', 'fin-wa-item');
       row.dataset.subscriberId = sub.id;
 
@@ -139,6 +702,8 @@ export function createWhatsappAlertsController(options: {
       head.appendChild(badge);
       info.appendChild(head);
 
+      info.appendChild(buildRulePills(prefs));
+
       info.appendChild(
         el('p', 'fin-wa-item-meta', formatSubscriberStatus(sub)),
       );
@@ -158,6 +723,16 @@ export function createWhatsappAlertsController(options: {
       testBtn.type = 'button';
       testBtn.addEventListener('click', () => {
         void handleTest(sub.id, testBtn);
+      });
+
+      const editBtn = el('button', 'fin-btn fin-btn-sm', copy.waEditBtn);
+      editBtn.type = 'button';
+      editBtn.setAttribute('aria-expanded', isEditing ? 'true' : 'false');
+      editBtn.setAttribute('aria-controls', `fin-wa-edit-${sub.id}`);
+      editBtn.addEventListener('click', () => {
+        editingSubscriberId = isEditing ? null : sub.id;
+        setFeedback(null);
+        renderList();
       });
 
       const toggleBtn = el(
@@ -180,8 +755,11 @@ export function createWhatsappAlertsController(options: {
         void handleDelete(sub.id, deleteBtn);
       });
 
-      actions.append(testBtn, toggleBtn, deleteBtn);
+      actions.append(testBtn, editBtn, toggleBtn, deleteBtn);
       row.append(info, actions);
+      if (isEditing) {
+        row.appendChild(buildEditForm(sub));
+      }
       listEl.appendChild(row);
     }
   }
@@ -218,6 +796,24 @@ export function createWhatsappAlertsController(options: {
     const label = labelInput?.value.trim() ?? '';
     const sendWelcome = welcomeCheck?.checked ?? true;
 
+    const platformSnap = getSelectedPlatforms
+      ? getSelectedPlatforms()
+      : currentPlatforms;
+    currentPlatforms = platformSnap;
+
+    const preferences = parseAndValidatePreferences({
+      p2pMode: modeWithoutP2pRadio?.checked ? 'without_p2p' : 'with_p2p',
+      basePctEl: basePctInput,
+      stepPctEl: stepPctInput,
+      capitalEl: capitalInput,
+      quietEnabledEl: quietEnabledCheck,
+      quietStartEl: quietStartInput,
+      quietEndEl: quietEndInput,
+      usePlatformsEl: usePlatformsCheck,
+      platformSnapshot: platformSnap,
+    });
+    if (!preferences) return;
+
     submitBtn.disabled = true;
     submitBtn.textContent = copy.waSubscribingBtn;
     setFeedback(null);
@@ -230,7 +826,13 @@ export function createWhatsappAlertsController(options: {
           'content-type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify({ phone, apiKey, label, sendWelcome }),
+        body: JSON.stringify({
+          phone,
+          apiKey,
+          label,
+          sendWelcome,
+          preferences,
+        }),
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
@@ -253,6 +855,7 @@ export function createWhatsappAlertsController(options: {
       if (labelInput) labelInput.value = '';
       phoneInput.value = '';
       apiKeyInput.value = '';
+      resetCreatePreferencesInputs();
 
       if (sendWelcome && !payload.welcomeSent && payload.welcomeError) {
         setFeedback(
@@ -267,6 +870,48 @@ export function createWhatsappAlertsController(options: {
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = copy.waSubscribeBtn;
+    }
+  }
+
+  async function handleSaveEdit(
+    id: string,
+    label: string,
+    preferences: WhatsappAlertPreferences,
+    button: HTMLButtonElement,
+  ): Promise<void> {
+    button.disabled = true;
+    button.textContent = copy.waSavingBtn;
+    setFeedback(null);
+    try {
+      const response = await fetch('/api/finanzas/alerts', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ id, label, preferences }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        subscriber?: WhatsappAlertPublicSubscriber;
+      };
+      if (!response.ok || !payload.subscriber) {
+        setFeedback(payload.error || copy.waLoadError, 'negative');
+        return;
+      }
+      subscribers = subscribers.map((item) =>
+        item.id === id ? payload.subscriber! : item,
+      );
+      editingSubscriberId = null;
+      renderList();
+      setFeedback(copy.waUpdatedOk, 'positive');
+    } catch {
+      setFeedback(copy.waLoadError, 'negative');
+    } finally {
+      button.disabled = false;
+      button.textContent = copy.waSaveBtn;
     }
   }
 
@@ -370,6 +1015,9 @@ export function createWhatsappAlertsController(options: {
         setFeedback(payload.error || copy.waLoadError, 'negative');
         return;
       }
+      if (editingSubscriberId === id) {
+        editingSubscriberId = null;
+      }
       subscribers = subscribers.filter((item) => item.id !== id);
       renderList();
       setFeedback(copy.waRemovedOk, 'neutral');
@@ -379,6 +1027,41 @@ export function createWhatsappAlertsController(options: {
       button.disabled = false;
     }
   }
+
+  function syncCurrentPlatforms(next: SelectedPlatformsSnapshot): void {
+    currentPlatforms = {
+      selectedBanks: next.selectedBanks ? [...next.selectedBanks] : null,
+      selectedExchanges: next.selectedExchanges
+        ? [...next.selectedExchanges]
+        : null,
+      enabledPlans: [...next.enabledPlans],
+    };
+    updatePlatformsHint();
+  }
+
+  for (const input of [
+    phoneInput,
+    apiKeyInput,
+    basePctInput,
+    stepPctInput,
+    capitalInput,
+    quietStartInput,
+    quietEndInput,
+  ]) {
+    input?.addEventListener('input', () => clearFieldInvalid(input));
+  }
+
+  usePlatformsCheck?.addEventListener('change', () => {
+    clearFieldInvalid(usePlatformsCheck);
+    if (getSelectedPlatforms) {
+      syncCurrentPlatforms(getSelectedPlatforms());
+    }
+  });
+
+  quietEnabledCheck?.addEventListener('change', () => {
+    syncQuietRangeVisibility();
+    clearFieldInvalid(quietStartInput);
+  });
 
   detailsEl?.addEventListener('toggle', () => {
     if (detailsEl.open && !hasLoadedOnce && !isLoadingList) {
@@ -405,7 +1088,10 @@ export function createWhatsappAlertsController(options: {
     void handleSubscribe();
   });
 
+  resetCreatePreferencesInputs();
+
   return {
     refresh,
+    syncCurrentPlatforms,
   };
 }

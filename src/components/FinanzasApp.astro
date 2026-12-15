@@ -270,7 +270,12 @@ const t = getFinanzasCopy(locale);
               </ol>
             </div>
 
-            <form id="fin-wa-form" class="fin-wa-form" novalidate>
+            <form
+              id="fin-wa-form"
+              class="fin-wa-form"
+              aria-labelledby="fin-wa-form-legend"
+              novalidate
+            >
               <div class="fin-wa-form-grid">
                 <div class="fin-field">
                   <label for="fin-wa-label">{t.waLabelInput}</label>
@@ -294,9 +299,12 @@ const t = getFinanzasCopy(locale);
                     class="fin-input fin-num"
                     placeholder={t.waPhonePlaceholder}
                     autocomplete="tel"
+                    aria-describedby="fin-wa-phone-hint"
                     required
                   />
-                  <small class="fin-field-hint">{t.waPhoneHint}</small>
+                  <small id="fin-wa-phone-hint" class="fin-field-hint">
+                    {t.waPhoneHint}
+                  </small>
                 </div>
                 <div class="fin-field">
                   <label for="fin-wa-apikey">{t.waApiKeyInput}</label>
@@ -308,10 +316,161 @@ const t = getFinanzasCopy(locale);
                     maxlength="64"
                     placeholder={t.waApiKeyPlaceholder}
                     autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
                     required
                   />
                 </div>
               </div>
+
+              <fieldset class="fin-fieldset fin-wa-prefs-fieldset">
+                <legend id="fin-wa-form-legend">{t.waPrefsLegend}</legend>
+
+                <fieldset class="fin-wa-radio-fieldset">
+                  <legend>{t.waModeLabel}</legend>
+                  <div class="fin-wa-radio-row">
+                    <label class="fin-wa-radio-option">
+                      <input
+                        id="fin-wa-mode-with-p2p"
+                        name="p2pMode"
+                        type="radio"
+                        value="with_p2p"
+                        checked
+                      />
+                      <span>{t.waModeWithP2p}</span>
+                    </label>
+                    <label class="fin-wa-radio-option">
+                      <input
+                        id="fin-wa-mode-without-p2p"
+                        name="p2pMode"
+                        type="radio"
+                        value="without_p2p"
+                      />
+                      <span>{t.waModeWithoutP2p}</span>
+                    </label>
+                  </div>
+                </fieldset>
+
+                <div class="fin-wa-prefs-grid">
+                  <div class="fin-field">
+                    <label for="fin-wa-base-pct">{t.waBasePctLabel}</label>
+                    <div class="fin-input-wrap">
+                      <span class="fin-input-prefix" aria-hidden="true">
+                        %
+                      </span>
+                      <input
+                        id="fin-wa-base-pct"
+                        name="baseProfitPct"
+                        type="text"
+                        inputmode="decimal"
+                        class="fin-input fin-num"
+                        value="0,50"
+                        placeholder="0,50"
+                        autocomplete="off"
+                      />
+                    </div>
+                  </div>
+                  <div class="fin-field">
+                    <label for="fin-wa-step-pct">{t.waStepPctLabel}</label>
+                    <div class="fin-input-wrap">
+                      <span class="fin-input-prefix" aria-hidden="true">
+                        +%
+                      </span>
+                      <input
+                        id="fin-wa-step-pct"
+                        name="stepProfitPct"
+                        type="text"
+                        inputmode="decimal"
+                        class="fin-input fin-num"
+                        value="0,30"
+                        placeholder="0,30"
+                        autocomplete="off"
+                      />
+                    </div>
+                  </div>
+                  <div class="fin-field">
+                    <label for="fin-wa-capital">{t.waCapitalLabel}</label>
+                    <div class="fin-input-wrap">
+                      <span class="fin-input-prefix" aria-hidden="true">
+                        $
+                      </span>
+                      <input
+                        id="fin-wa-capital"
+                        name="capitalArs"
+                        type="text"
+                        inputmode="decimal"
+                        class="fin-input fin-num"
+                        value="1.000.000"
+                        placeholder="1.000.000"
+                        autocomplete="off"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="fin-wa-toggles-grid">
+                  <div class="fin-wa-toggle-box">
+                    <label class="fin-checkbox-line">
+                      <input
+                        id="fin-wa-quiet-enabled"
+                        name="quietHoursEnabled"
+                        type="checkbox"
+                        aria-expanded="false"
+                        aria-controls="fin-wa-quiet-range"
+                      />
+                      <span>{t.waQuietHoursCheck}</span>
+                    </label>
+                    <div
+                      id="fin-wa-quiet-range"
+                      class="fin-wa-quiet-range"
+                      hidden
+                    >
+                      <div class="fin-wa-quiet-inputs">
+                        <div class="fin-field">
+                          <label for="fin-wa-quiet-start">
+                            {t.waQuietStartLabel}
+                          </label>
+                          <input
+                            id="fin-wa-quiet-start"
+                            name="quietStartArt"
+                            type="time"
+                            class="fin-input fin-num"
+                            value="23:00"
+                          />
+                        </div>
+                        <div class="fin-field">
+                          <label for="fin-wa-quiet-end">
+                            {t.waQuietEndLabel}
+                          </label>
+                          <input
+                            id="fin-wa-quiet-end"
+                            name="quietEndArt"
+                            type="time"
+                            class="fin-input fin-num"
+                            value="08:00"
+                          />
+                        </div>
+                      </div>
+                      <small class="fin-field-hint">{t.waQuietHint}</small>
+                    </div>
+                  </div>
+
+                  <div class="fin-wa-toggle-box">
+                    <label class="fin-checkbox-line">
+                      <input
+                        id="fin-wa-use-platforms"
+                        name="useMyPlatforms"
+                        type="checkbox"
+                      />
+                      <span>{t.waUsePlatformsCheck}</span>
+                    </label>
+                    <small id="fin-wa-platforms-hint" class="fin-field-hint">
+                      {t.waPlatformsAllHint}
+                    </small>
+                  </div>
+                </div>
+              </fieldset>
 
               <div class="fin-wa-form-actions">
                 <label class="fin-checkbox-line">

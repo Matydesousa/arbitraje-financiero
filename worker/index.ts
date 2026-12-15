@@ -309,6 +309,7 @@ const handler: WorkerHandler = {
           label: typeof body.label === 'string' ? body.label : undefined,
           sendWelcome:
             typeof body.sendWelcome === 'boolean' ? body.sendWelcome : true,
+          preferences: body.preferences,
         });
         if (!result.ok) {
           return jsonResponse({ error: result.error }, result.status);
@@ -321,6 +322,7 @@ const handler: WorkerHandler = {
           id: typeof body.id === 'string' ? body.id : '',
           enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
           label: typeof body.label === 'string' ? body.label : undefined,
+          preferences: body.preferences,
         });
         if (!result.ok) {
           return jsonResponse({ error: result.error }, result.status);

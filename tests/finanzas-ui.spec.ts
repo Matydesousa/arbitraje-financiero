@@ -2316,7 +2316,7 @@ test('simulador manual rápido al final de Mercado: capital independiente y bot�
   }
 });
 
-test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, baja y responsive', async ({
+test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición inline, prueba, pausa/reactivación, baja y responsive', async ({
   page,
 }) => {
   await page.route('**/api/finanzas/snapshot*', (route) =>
@@ -2327,6 +2327,20 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
     }),
   );
 
+  interface MockPrefs {
+    p2pMode: 'with_p2p' | 'without_p2p';
+    baseProfitPct: number;
+    stepProfitPct: number;
+    capitalArs: number;
+    quietHoursEnabled: boolean;
+    quietStartArt: string;
+    quietEndArt: string;
+    useMyPlatforms: boolean;
+    selectedBanks: string[] | null;
+    selectedExchanges: string[] | null;
+    enabledPlans: string[];
+  }
+
   interface MockSub {
     id: string;
     label: string;
@@ -2334,6 +2348,7 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
     maskedApiKey: string;
     enabled: boolean;
     createdAt: string;
+    preferences: MockPrefs;
     lastAlertState: 'below' | 'above';
     lastAlertTier: number | null;
     lastNotifiedAt: string | null;
@@ -2344,6 +2359,8 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
 
   let subscribers: MockSub[] = [];
   let alertsGetCount = 0;
+  let lastPostBody: Record<string, unknown> | null = null;
+  let lastPatchBody: Record<string, unknown> | null = null;
 
   await page.route('**/api/finanzas/alerts/test', async (route) => {
     const body = route.request().postDataJSON() as { id?: string };
@@ -2397,7 +2414,9 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
         label?: string;
         phone?: string;
         apiKey?: string;
+        preferences?: MockPrefs;
       };
+      lastPostBody = body as Record<string, unknown>;
       const cleanKey = (body.apiKey ?? '').trim();
       const created: MockSub = {
         id: 'wa-sub-1',
@@ -2406,6 +2425,19 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
         maskedApiKey: `•••${cleanKey.slice(-3)}`,
         enabled: true,
         createdAt: '2026-12-11T12:00:00.000Z',
+        preferences: body.preferences ?? {
+          p2pMode: 'with_p2p',
+          baseProfitPct: 0.5,
+          stepProfitPct: 0.3,
+          capitalArs: 1_000_000,
+          quietHoursEnabled: false,
+          quietStartArt: '23:00',
+          quietEndArt: '08:00',
+          useMyPlatforms: false,
+          selectedBanks: null,
+          selectedExchanges: null,
+          enabledPlans: [],
+        },
         lastAlertState: 'below',
         lastAlertTier: null,
         lastNotifiedAt: null,
@@ -2432,10 +2464,19 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
       const body = route.request().postDataJSON() as {
         id?: string;
         enabled?: boolean;
+        label?: string;
+        preferences?: MockPrefs;
       };
+      lastPatchBody = body as Record<string, unknown>;
       subscribers = subscribers.map((item) =>
         item.id === body.id
-          ? { ...item, enabled: Boolean(body.enabled) }
+          ? {
+              ...item,
+              enabled:
+                typeof body.enabled === 'boolean' ? body.enabled : item.enabled,
+              label: typeof body.label === 'string' ? body.label : item.label,
+              preferences: body.preferences ?? item.preferences,
+            }
           : item,
       );
       const updated = subscribers.find((item) => item.id === body.id);
@@ -2467,6 +2508,11 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
   await expect(page.locator('#fin-best-container .fin-kpis')).toBeVisible();
   expect(alertsGetCount).toBe(0);
 
+  // Seleccionar plataformas específicas en "Mis plataformas" (desmarca 1 banco para probar el filtro)
+  const platformsDetails = page.locator('.fin-platforms-details').first();
+  await platformsDetails.locator('summary').click();
+  await page.locator('#fin-banks-list input[value="banco-nacion"]').uncheck();
+
   const waDetails = page.locator('#fin-wa-details');
   await waDetails.locator('summary').click();
   await expect(waDetails).toHaveJSProperty('open', true);
@@ -2482,21 +2528,86 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
     'https://wa.me/34644433804?text=I%20allow%20callmebot%20to%20send%20me%20messages',
   );
 
-  // Adhiere número
+  // Adhiere número con reglas personalizadas
   await page.locator('#fin-wa-label').fill('Matías');
   await page.locator('#fin-wa-phone').fill('+54 9 11 1234-5678');
   await page.locator('#fin-wa-apikey').fill('778899');
+  await page.locator('#fin-wa-mode-without-p2p').check();
+  await page.locator('#fin-wa-base-pct').fill('0,85');
+  await page.locator('#fin-wa-step-pct').fill('0,40');
+  await page.locator('#fin-wa-capital').fill('2.500.000');
+  await page.locator('#fin-wa-quiet-enabled').check();
+  await expect(page.locator('#fin-wa-quiet-range')).toBeVisible();
+  await page.locator('#fin-wa-quiet-start').fill('23:30');
+  await page.locator('#fin-wa-quiet-end').fill('07:30');
+  await page.locator('#fin-wa-use-platforms').check();
   await page.locator('#fin-wa-submit').click();
 
   await expect(page.locator('#fin-wa-feedback')).toContainText(
     'Número adherido y confirmación enviada por WhatsApp.',
   );
+  expect(lastPostBody).toMatchObject({
+    label: 'Matías',
+    preferences: {
+      p2pMode: 'without_p2p',
+      baseProfitPct: 0.85,
+      stepProfitPct: 0.4,
+      capitalArs: 2_500_000,
+      quietHoursEnabled: true,
+      quietStartArt: '23:30',
+      quietEndArt: '07:30',
+      useMyPlatforms: true,
+      selectedBanks: ['brubank', 'banco-supervielle'],
+      selectedExchanges: null,
+    },
+  });
+
   const item = page.locator('#fin-wa-list .fin-wa-item');
   await expect(item).toHaveCount(1);
   await expect(item).toContainText('Matías (+5491 ••••5678)');
   await expect(item).toContainText('Key •••899');
   await expect(item).toContainText('Activa');
+  await expect(item).toContainText('Solo sin P2P');
+  await expect(item).toContainText('≥ +0,85 % (+0,40 %)');
+  await expect(item).toContainText('$ 2.500.000');
+  await expect(item).toContainText('Silencio 23:30–07:30 ART');
+  await expect(item).toContainText(
+    'Mis plataformas (2 bcos · Todas habilitadas)',
+  );
   await expect(page.locator('#fin-wa-summary')).toContainText('1 activas');
+
+  // Editar reglas inline con Configurar
+  await item.getByRole('button', { name: 'Configurar' }).click();
+  const editForm = item.locator('.fin-wa-edit-form');
+  await expect(editForm).toBeVisible();
+  await editForm.locator('input[value="with_p2p"]').check();
+  await page.locator('#fin-wa-edit-base-wa-sub-1').fill('1,10');
+  await page.locator('#fin-wa-edit-capital-wa-sub-1').fill('3.000.000');
+
+  // Cero overflow horizontal con el panel y el editor inline abiertos
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `overflow alertas WhatsApp en ${width}px`,
+    ).toBeLessThanOrEqual(width);
+  }
+
+  await editForm.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.locator('#fin-wa-feedback')).toContainText(
+    'Reglas de alerta actualizadas.',
+  );
+  expect(lastPatchBody).toMatchObject({
+    id: 'wa-sub-1',
+    preferences: {
+      p2pMode: 'with_p2p',
+      baseProfitPct: 1.1,
+      capitalArs: 3_000_000,
+    },
+  });
+  await expect(item).toContainText('Con P2P');
+  await expect(item).toContainText('≥ +1,10 % (+0,40 %)');
+  await expect(item).toContainText('$ 3.000.000');
 
   // Probar
   await item.getByRole('button', { name: 'Probar' }).click();
@@ -2509,15 +2620,6 @@ test('alertas por WhatsApp: guía CallMeBot, alta, prueba, pausa/reactivación, 
   await expect(item).toContainText('Pausada');
   await item.getByRole('button', { name: 'Activar' }).click();
   await expect(item).toContainText('Activa');
-
-  // Cero overflow horizontal con el panel abierto y un número adherido
-  for (const width of [320, 390, 768, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-      `overflow alertas WhatsApp en ${width}px`,
-    ).toBeLessThanOrEqual(width);
-  }
 
   // Eliminar
   await item.getByRole('button', { name: 'Eliminar' }).click();

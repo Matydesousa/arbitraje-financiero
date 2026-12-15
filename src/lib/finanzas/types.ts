@@ -514,6 +514,22 @@ export type WhatsappAlertState = 'below' | 'above';
 export type WhatsappAlertEventType =
   'crossed_above' | 'step_up' | 'dropped_below';
 
+export type WhatsappAlertP2pMode = 'with_p2p' | 'without_p2p';
+
+export interface WhatsappAlertPreferences {
+  p2pMode: WhatsappAlertP2pMode;
+  baseProfitPct: number;
+  stepProfitPct: number;
+  capitalArs: number;
+  quietHoursEnabled: boolean;
+  quietStartArt: string; // HH:MM (24h ART)
+  quietEndArt: string; // HH:MM (24h ART)
+  useMyPlatforms: boolean;
+  selectedBanks: string[] | null;
+  selectedExchanges: string[] | null;
+  enabledPlans: string[];
+}
+
 export interface WhatsappAlertSubscriber {
   id: string;
   label: string;
@@ -521,6 +537,7 @@ export interface WhatsappAlertSubscriber {
   apiKey: string;
   enabled: boolean;
   createdAt: string;
+  preferences?: WhatsappAlertPreferences;
   lastAlertState: WhatsappAlertState;
   lastAlertTier: number | null;
   lastNotifiedAt: string | null;
@@ -536,6 +553,7 @@ export interface WhatsappAlertPublicSubscriber {
   maskedApiKey: string;
   enabled: boolean;
   createdAt: string;
+  preferences: WhatsappAlertPreferences;
   lastAlertState: WhatsappAlertState;
   lastAlertTier: number | null;
   lastNotifiedAt: string | null;
@@ -567,4 +585,5 @@ export interface WhatsappAlertDecision {
   message: string | null;
   nextState: WhatsappAlertState;
   nextTier: number | null;
+  notifiedPct?: number | null;
 }

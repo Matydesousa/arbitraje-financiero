@@ -4,16 +4,21 @@ import {
   evaluateSubscriberAlert,
   formatWhatsappTestMessage,
   getWhatsappAlertsConfig,
+  haveAlertEvaluationRulesChanged,
   isCallMeBotResponseOk,
+  normalizeAlertPreferences,
   normalizeCallMeBotApiKey,
   normalizeSubscriberLabel,
   normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
-  selectBestAlertOpportunities,
+  selectBestAlertOpportunitiesForPreferences,
   toPublicAlertSubscriber,
+  validateAlertPreferencesInput,
 } from '../src/lib/finanzas/alerts';
 import type {
+  ArbitrageOpportunity,
   MarketSnapshot,
+  WhatsappAlertPreferences,
   WhatsappAlertPublicSubscriber,
   WhatsappAlertSubscriber,
   WhatsappAlertsListResponse,
@@ -61,6 +66,9 @@ function sanitizeSubscriber(raw: unknown): WhatsappAlertSubscriber | null {
       typeof obj.createdAt === 'string' && obj.createdAt
         ? obj.createdAt
         : new Date().toISOString(),
+    preferences: normalizeAlertPreferences(
+      obj.preferences as Partial<WhatsappAlertPreferences> | undefined,
+    ),
     lastAlertState,
     lastAlertTier,
     lastNotifiedAt:
@@ -168,6 +176,7 @@ export async function addAlertSubscriber(
     apiKey: string;
     label?: string;
     sendWelcome?: boolean;
+    preferences?: unknown;
   },
   options: {
     fetchImpl?: typeof fetch;
@@ -203,6 +212,15 @@ export async function addAlertSubscriber(
     };
   }
 
+  const prefsValidation = validateAlertPreferencesInput(input.preferences);
+  if (!prefsValidation.ok) {
+    return {
+      ok: false,
+      status: 400,
+      error: prefsValidation.error,
+    };
+  }
+
   const { subscribers } = await loadAlertSubscribers(env);
   if (subscribers.some((item) => item.phone === phone)) {
     return {
@@ -229,6 +247,7 @@ export async function addAlertSubscriber(
     apiKey,
     enabled: true,
     createdAt: new Date(nowMs).toISOString(),
+    preferences: prefsValidation.preferences,
     lastAlertState: 'below',
     lastAlertTier: null,
     lastNotifiedAt: null,
@@ -244,7 +263,12 @@ export async function addAlertSubscriber(
     const res = await sendCallMeBotMessage(
       created.phone,
       created.apiKey,
-      formatWhatsappTestMessage(created.label, true, pageUrl),
+      formatWhatsappTestMessage(
+        created.label,
+        true,
+        pageUrl,
+        created.preferences,
+      ),
       options.fetchImpl ?? fetch,
     );
     if (res.ok) {
@@ -269,7 +293,12 @@ export async function addAlertSubscriber(
 
 export async function updateAlertSubscriber(
   env: WorkerEnv,
-  input: { id: string; enabled?: boolean; label?: string },
+  input: {
+    id: string;
+    enabled?: boolean;
+    label?: string;
+    preferences?: unknown;
+  },
 ): Promise<
   | { ok: true; subscriber: WhatsappAlertPublicSubscriber }
   | { ok: false; status: 400 | 404; error: string }
@@ -286,9 +315,24 @@ export async function updateAlertSubscriber(
   }
 
   const current = subscribers[index];
+  const currentPrefs = normalizeAlertPreferences(current.preferences);
+  let nextPrefs = currentPrefs;
+  if (input.preferences !== undefined) {
+    const validation = validateAlertPreferencesInput(
+      input.preferences,
+      currentPrefs,
+    );
+    if (!validation.ok) {
+      return { ok: false, status: 400, error: validation.error };
+    }
+    nextPrefs = validation.preferences;
+  }
+
   const nextEnabled =
     typeof input.enabled === 'boolean' ? input.enabled : current.enabled;
   const reEnabled = !current.enabled && nextEnabled;
+  const rulesChanged = haveAlertEvaluationRulesChanged(currentPrefs, nextPrefs);
+  const shouldResetState = reEnabled || rulesChanged;
 
   const nextSubscriber: WhatsappAlertSubscriber = {
     ...current,
@@ -297,8 +341,9 @@ export async function updateAlertSubscriber(
       typeof input.label === 'string'
         ? normalizeSubscriberLabel(input.label)
         : current.label,
-    lastAlertState: reEnabled ? 'below' : current.lastAlertState,
-    lastAlertTier: reEnabled ? null : current.lastAlertTier,
+    preferences: nextPrefs,
+    lastAlertState: shouldResetState ? 'below' : current.lastAlertState,
+    lastAlertTier: shouldResetState ? null : current.lastAlertTier,
     lastError: reEnabled ? null : current.lastError,
   };
 
@@ -360,7 +405,7 @@ export async function sendTestAlertToSubscriber(
   const res = await sendCallMeBotMessage(
     target.phone,
     target.apiKey,
-    formatWhatsappTestMessage(target.label, false, pageUrl),
+    formatWhatsappTestMessage(target.label, false, pageUrl, target.preferences),
     options.fetchImpl ?? fetch,
   );
 
@@ -402,8 +447,13 @@ export async function dispatchWhatsappAlertsForSnapshot(
   const nowMs = options.nowMs ?? Date.now();
   const fetchImpl = options.fetchImpl ?? fetch;
   const pageUrl = resolveFinanzasPageUrl(env.PUBLIC_SITE_URL);
-  const { withP2p: bestOpportunity, withoutP2p: bestNonP2pOpportunity } =
-    selectBestAlertOpportunities(snapshot);
+  const oppsCache = new Map<
+    string,
+    {
+      withP2p: ArbitrageOpportunity | null;
+      withoutP2p: ArbitrageOpportunity | null;
+    }
+  >();
   const nextSubscribers = [...subscribers];
   let dirty = false;
   let sent = 0;
@@ -413,10 +463,25 @@ export async function dispatchWhatsappAlertsForSnapshot(
     const sub = nextSubscribers[i];
     if (!sub.enabled) continue;
 
+    const prefs = normalizeAlertPreferences(sub.preferences);
+    const cacheKey = JSON.stringify({
+      p2pMode: prefs.p2pMode,
+      capitalArs: prefs.capitalArs,
+      useMyPlatforms: prefs.useMyPlatforms,
+      selectedBanks: prefs.selectedBanks,
+      selectedExchanges: prefs.selectedExchanges,
+      enabledPlans: prefs.enabledPlans,
+    });
+    let opps = oppsCache.get(cacheKey);
+    if (!opps) {
+      opps = selectBestAlertOpportunitiesForPreferences(snapshot, prefs);
+      oppsCache.set(cacheKey, opps);
+    }
+
     const decision = evaluateSubscriberAlert({
       subscriber: sub,
-      bestOpportunity,
-      bestNonP2pOpportunity,
+      bestOpportunity: opps.withP2p,
+      bestNonP2pOpportunity: opps.withoutP2p,
       nowMs,
       pageUrl,
     });
@@ -441,8 +506,9 @@ export async function dispatchWhatsappAlertsForSnapshot(
         lastEvent: decision.event,
         lastNotifiedAt: new Date(nowMs).toISOString(),
         lastNotifiedPct:
-          bestOpportunity && Number.isFinite(bestOpportunity.profitPct)
-            ? bestOpportunity.profitPct
+          typeof decision.notifiedPct === 'number' &&
+          Number.isFinite(decision.notifiedPct)
+            ? decision.notifiedPct
             : null,
         lastError: null,
       };

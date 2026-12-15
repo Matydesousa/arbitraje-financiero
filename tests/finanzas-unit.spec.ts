@@ -51,16 +51,21 @@ import {
 } from '../src/lib/finanzas/p2p-usd';
 import {
   DEFAULT_FINANZAS_PAGE_URL,
+  DEFAULT_WHATSAPP_ALERT_PREFERENCES,
   buildCallMeBotUrl,
   computeProfitTier,
   evaluateSubscriberAlert,
+  haveAlertEvaluationRulesChanged,
   isCallMeBotResponseOk,
+  isWithinQuietHoursArt,
   maskApiKey,
   maskWhatsappPhone,
+  normalizeAlertPreferences,
   normalizeCallMeBotApiKey,
   normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
   toPublicAlertSubscriber,
+  validateAlertPreferencesInput,
 } from '../src/lib/finanzas/alerts';
 import type {
   ArbitrageOpportunity,
@@ -2583,4 +2588,325 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
   expect(deleted.ok).toBe(true);
   listAfterFail = await getWhatsappAlertsPayload(env);
   expect(listAfterFail.subscribers.length).toBe(0);
+});
+
+test('alertas WhatsApp personalizadas: validación, horario silencioso ART y modo Solo sin P2P', () => {
+  const normalized = normalizeAlertPreferences({
+    p2pMode: 'without_p2p',
+    baseProfitPct: 1.234,
+    stepProfitPct: 0.456,
+    capitalArs: 2_500_000,
+    quietHoursEnabled: true,
+    quietStartArt: '23:00',
+    quietEndArt: '8:00',
+    useMyPlatforms: true,
+    selectedBanks: ['Brubank', 'brubank'],
+    selectedExchanges: ['Fiwind'],
+    enabledPlans: ['brubank-ultra'],
+  });
+  expect(normalized).toEqual({
+    p2pMode: 'without_p2p',
+    baseProfitPct: 1.23,
+    stepProfitPct: 0.46,
+    capitalArs: 2_500_000,
+    quietHoursEnabled: true,
+    quietStartArt: '23:00',
+    quietEndArt: '08:00',
+    useMyPlatforms: true,
+    selectedBanks: ['brubank'],
+    selectedExchanges: ['fiwind'],
+    enabledPlans: ['brubank-ultra'],
+  });
+
+  expect(validateAlertPreferencesInput({ baseProfitPct: 0.01 }).ok).toBe(false);
+  expect(validateAlertPreferencesInput({ stepProfitPct: 15 }).ok).toBe(false);
+  expect(validateAlertPreferencesInput({ capitalArs: 500 }).ok).toBe(false);
+  expect(
+    validateAlertPreferencesInput({
+      quietHoursEnabled: true,
+      quietStartArt: '22:00',
+      quietEndArt: '22:00',
+    }).ok,
+  ).toBe(false);
+  expect(
+    validateAlertPreferencesInput({
+      quietHoursEnabled: true,
+      quietStartArt: '25:99',
+      quietEndArt: '08:00',
+    }).ok,
+  ).toBe(false);
+  expect(
+    validateAlertPreferencesInput({
+      useMyPlatforms: true,
+      selectedBanks: [],
+      selectedExchanges: ['fiwind'],
+    }).ok,
+  ).toBe(false);
+
+  // Horario silencioso nocturno ART (UTC-3): 23:00–08:00 ART
+  // 2026-12-11T02:30:00.000Z = 23:30 ART del 10/12 -> dentro de 23:00-08:00
+  expect(
+    isWithinQuietHoursArt(
+      Date.parse('2026-12-11T02:30:00.000Z'),
+      '23:00',
+      '08:00',
+    ),
+  ).toBe(true);
+  // 2026-12-11T11:00:00.000Z = 08:00 ART -> límite fin exclusivo, fuera de silencio
+  expect(
+    isWithinQuietHoursArt(
+      Date.parse('2026-12-11T11:00:00.000Z'),
+      '23:00',
+      '08:00',
+    ),
+  ).toBe(false);
+  // Franja diurna 13:00–15:00 ART -> 14:00 ART (17:00Z) dentro, 16:00 ART (19:00Z) fuera
+  expect(
+    isWithinQuietHoursArt(
+      Date.parse('2026-12-11T17:00:00.000Z'),
+      '13:00',
+      '15:00',
+    ),
+  ).toBe(true);
+  expect(
+    isWithinQuietHoursArt(
+      Date.parse('2026-12-11T19:00:00.000Z'),
+      '13:00',
+      '15:00',
+    ),
+  ).toBe(false);
+
+  const subNoP2p: WhatsappAlertSubscriber = {
+    id: 'sub-nop2p',
+    label: 'SinP2P',
+    phone: '5491112345678',
+    apiKey: '998877',
+    enabled: true,
+    createdAt: '2026-12-11T10:00:00.000Z',
+    preferences: {
+      ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+      p2pMode: 'without_p2p',
+      baseProfitPct: 0.7,
+      stepProfitPct: 0.4,
+      capitalArs: 2_000_000,
+      quietHoursEnabled: true,
+      quietStartArt: '23:00',
+      quietEndArt: '08:00',
+      useMyPlatforms: true,
+      selectedBanks: ['brubank'],
+      selectedExchanges: ['fiwind', 'satoshitango'],
+      enabledPlans: [],
+    },
+    lastAlertState: 'below',
+    lastAlertTier: null,
+    lastNotifiedAt: null,
+    lastNotifiedPct: null,
+    lastEvent: null,
+    lastError: null,
+  };
+
+  // En horario silencioso (23:30 ART), aunque haya oportunidad, no envía ni cambia estado
+  const duringQuiet = evaluateSubscriberAlert({
+    subscriber: subNoP2p,
+    bestOpportunity: makeFakeAlertOpp(2.1, true),
+    bestNonP2pOpportunity: makeFakeAlertOpp(0.95, false),
+    nowMs: Date.parse('2026-12-11T02:30:00.000Z'),
+  });
+  expect(duringQuiet.shouldSend).toBe(false);
+  expect(duringQuiet.nextState).toBe('below');
+  expect(duringQuiet.nextTier).toBeNull();
+
+  // Fuera de horario silencioso (12:00 ART = 15:00Z), evalúa solo Sin P2P y formatea sin bloque Con P2P
+  const awakeDecision = evaluateSubscriberAlert({
+    subscriber: subNoP2p,
+    bestOpportunity: makeFakeAlertOpp(2.1, true),
+    bestNonP2pOpportunity: makeFakeAlertOpp(0.95, false),
+    nowMs: Date.parse('2026-12-11T15:00:00.000Z'),
+  });
+  expect(awakeDecision.shouldSend).toBe(true);
+  expect(awakeDecision.event).toBe('crossed_above');
+  expect(awakeDecision.notifiedPct).toBe(0.95);
+  expect(awakeDecision.message).toContain('*Sin P2P:* *+0,95 %*');
+  expect(awakeDecision.message).toContain('Mis plataformas');
+  expect(awakeDecision.message).not.toContain('*Con P2P:*');
+
+  // Si solo cambian horas silenciosas, las reglas de evaluación no cambiaron
+  const basePrefs = normalizeAlertPreferences(subNoP2p.preferences);
+  expect(
+    haveAlertEvaluationRulesChanged(basePrefs, {
+      ...basePrefs,
+      quietStartArt: '22:00',
+    }),
+  ).toBe(false);
+  expect(
+    haveAlertEvaluationRulesChanged(basePrefs, {
+      ...basePrefs,
+      baseProfitPct: 0.9,
+    }),
+  ).toBe(true);
+});
+
+test('alertas WhatsApp worker service: legado KV, reglas independientes por usuario y PATCH', async () => {
+  const kv = createFakeKv();
+  // Suscriptor legado guardado antes de existir `preferences`
+  await kv.put(
+    'alerts:whatsapp:v1',
+    JSON.stringify([
+      {
+        id: 'legacy-1',
+        label: 'Legado',
+        phone: '5491199990000',
+        apiKey: '112233',
+        enabled: true,
+        createdAt: '2026-12-10T10:00:00.000Z',
+        lastAlertState: 'below',
+        lastAlertTier: null,
+        lastNotifiedAt: null,
+        lastNotifiedPct: null,
+        lastEvent: null,
+        lastError: null,
+      },
+    ]),
+  );
+
+  const env: WorkerEnv = {
+    FINANZAS_HISTORY: kv,
+    ASSETS: { fetch: async () => new Response('ok') },
+  };
+  const sentCalls: string[] = [];
+  const mockFetch: typeof fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    sentCalls.push(url);
+    return new Response('Message queued', { status: 200 });
+  };
+
+  const initialList = await getWhatsappAlertsPayload(env);
+  expect(initialList.subscribers).toHaveLength(1);
+  expect(initialList.subscribers[0].preferences).toEqual(
+    DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  );
+
+  // Segundo suscriptor: Solo sin P2P, umbral +0,8 %, capital $ 3.000.000, filtrado a Brubank + Fiwind
+  const customAdd = await addAlertSubscriber(
+    env,
+    {
+      phone: '+54 9 11 7777-8888',
+      apiKey: '445566',
+      label: 'Custom',
+      sendWelcome: false,
+      preferences: {
+        p2pMode: 'without_p2p',
+        baseProfitPct: 0.8,
+        stepProfitPct: 0.4,
+        capitalArs: 3_000_000,
+        quietHoursEnabled: false,
+        quietStartArt: '23:00',
+        quietEndArt: '08:00',
+        useMyPlatforms: true,
+        selectedBanks: ['brubank'],
+        selectedExchanges: ['fiwind'],
+        enabledPlans: [],
+      },
+    },
+    { fetchImpl: mockFetch, nowMs: 1_796_980_000_000 },
+  );
+  expect(customAdd.ok).toBe(true);
+  if (!customAdd.ok) return;
+
+  // Snapshot:
+  // - Brubank + Fiwind -> Binance P2P da +1,20 % (1600 -> 1619.2)
+  // - Brubank + Fiwind -> SatoshiTango (sin P2P) da +0,60 % (1600 -> 1609.6)
+  // - Brubank + Fiwind -> Fiwind (sin P2P, permitido para Custom) da +0,30 % (1600 -> 1604.8)
+  const snapshot: MarketSnapshot = {
+    fetchedAt: '2026-12-11T15:00:00.000Z',
+    capitalArs: 1_000_000,
+    volumeUsdt: 600,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [makeBank({ slug: 'brubank', name: 'Brubank', ask: 1600 })],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.0,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: [
+      makeCrypto({
+        slug: 'binancep2p',
+        name: 'Binance P2P',
+        totalBid: 1619.2,
+        arsWithdrawMethod: 'p2p',
+      }),
+      makeCrypto({
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        totalBid: 1609.6,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalBid: 1604.8,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    usdtFees: {
+      fiwind: { TON: { withdraw: 0, time: 1796980000 } },
+      binancep2p: { TON: { withdraw: 0, time: 1796980000 } },
+      satoshitango: { TON: { withdraw: 0, time: 1796980000 } },
+    },
+    opportunities: [],
+  };
+
+  // Legado (Con P2P >= 0,5 %) dispara (+1,20 %); Custom (Solo sin P2P, solo Fiwind +0,30 % < 0,8 %) NO dispara
+  const dispatch1 = await dispatchWhatsappAlertsForSnapshot(env, snapshot, {
+    fetchImpl: mockFetch,
+    nowMs: Date.parse('2026-12-11T15:00:00.000Z'),
+  });
+  expect(dispatch1).toEqual({ checked: 2, sent: 1, errors: 0 });
+  expect(decodeURIComponent(sentCalls[0])).toContain('Binance P2P');
+
+  // PATCH inválido -> 400
+  const invalidPatch = await updateAlertSubscriber(env, {
+    id: customAdd.subscriber.id,
+    preferences: { baseProfitPct: 99 },
+  });
+  expect(invalidPatch.ok).toBe(false);
+  if (!invalidPatch.ok) expect(invalidPatch.status).toBe(400);
+
+  // PATCH válido: baja umbral de Custom a 0,20 % y verifica reset de estado
+  const patchedLegacy = await updateAlertSubscriber(env, {
+    id: 'legacy-1',
+    preferences: { baseProfitPct: 0.9 },
+  });
+  expect(patchedLegacy.ok).toBe(true);
+  if (patchedLegacy.ok) {
+    expect(patchedLegacy.subscriber.lastAlertState).toBe('below');
+    expect(patchedLegacy.subscriber.lastAlertTier).toBeNull();
+  }
+
+  const patchedCustom = await updateAlertSubscriber(env, {
+    id: customAdd.subscriber.id,
+    preferences: { baseProfitPct: 0.2 },
+  });
+  expect(patchedCustom.ok).toBe(true);
+
+  const dispatch2 = await dispatchWhatsappAlertsForSnapshot(env, snapshot, {
+    fetchImpl: mockFetch,
+    nowMs: Date.parse('2026-12-11T15:05:00.000Z'),
+  });
+  expect(dispatch2).toEqual({ checked: 2, sent: 2, errors: 0 });
+  const customMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  expect(customMsg).toContain('*Sin P2P:* *+0,30 %*');
+  expect(customMsg).toMatch(/\$\s*3\.000\.000/);
+  expect(customMsg).toContain('Mis plataformas');
+  expect(customMsg).not.toContain('*Con P2P:*');
 });

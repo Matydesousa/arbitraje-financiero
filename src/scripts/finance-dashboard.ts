@@ -285,6 +285,11 @@ export function initializeFinanceDashboard(): void {
           prefs.selectedBanks,
           prefs.selectedExchanges,
         );
+        alertsController.syncCurrentPlatforms({
+          selectedBanks: prefs.selectedBanks,
+          selectedExchanges: prefs.selectedExchanges,
+          enabledPlans: prefs.enabledPlans,
+        });
         recomputeAndRender();
       }
     },
@@ -295,7 +300,14 @@ export function initializeFinanceDashboard(): void {
     initialCapitalArs: prefs.capitalArs,
   });
 
-  createWhatsappAlertsController({ locale });
+  const alertsController = createWhatsappAlertsController({
+    locale,
+    getSelectedPlatforms: () => ({
+      selectedBanks: prefs.selectedBanks,
+      selectedExchanges: prefs.selectedExchanges,
+      enabledPlans: prefs.enabledPlans,
+    }),
+  });
 
   // Sincronizar UI inicial desde preferencias
   capitalInput.value = new Intl.NumberFormat('es-AR', {
@@ -566,6 +578,11 @@ export function initializeFinanceDashboard(): void {
           else next.delete(plan.id);
           prefs.enabledPlans = Array.from(next);
           savePreferences(prefs);
+          alertsController.syncCurrentPlatforms({
+            selectedBanks: prefs.selectedBanks,
+            selectedExchanges: prefs.selectedExchanges,
+            enabledPlans: prefs.enabledPlans,
+          });
           renderMarketTables();
           recomputeAndRender();
         });
@@ -628,6 +645,11 @@ export function initializeFinanceDashboard(): void {
       prefs.selectedBanks,
       prefs.selectedExchanges,
     );
+    alertsController.syncCurrentPlatforms({
+      selectedBanks: prefs.selectedBanks,
+      selectedExchanges: prefs.selectedExchanges,
+      enabledPlans: prefs.enabledPlans,
+    });
     recomputeAndRender();
   }
 
@@ -1929,6 +1951,11 @@ export function initializeFinanceDashboard(): void {
     savePreferences(prefs);
     if (snapshot) buildPlatformSelectors(snapshot);
     entitiesController.syncSelectedPlatforms(null, null);
+    alertsController.syncCurrentPlatforms({
+      selectedBanks: null,
+      selectedExchanges: null,
+      enabledPlans: prefs.enabledPlans,
+    });
     recomputeAndRender();
   });
 
@@ -1955,6 +1982,11 @@ export function initializeFinanceDashboard(): void {
     savePreferences(prefs);
     buildPlatformSelectors(snapshot);
     entitiesController.syncSelectedPlatforms(null, localExchanges);
+    alertsController.syncCurrentPlatforms({
+      selectedBanks: null,
+      selectedExchanges: localExchanges,
+      enabledPlans: prefs.enabledPlans,
+    });
     recomputeAndRender();
   });
 
@@ -1964,6 +1996,11 @@ export function initializeFinanceDashboard(): void {
     savePreferences(prefs);
     if (snapshot) buildPlatformSelectors(snapshot);
     entitiesController.syncSelectedPlatforms([], []);
+    alertsController.syncCurrentPlatforms({
+      selectedBanks: [],
+      selectedExchanges: [],
+      enabledPlans: prefs.enabledPlans,
+    });
     recomputeAndRender();
   });
 

@@ -1,11 +1,14 @@
 import { computeArbitrageOpportunities } from './arbitrage';
 import { formatPct } from './format';
 import { getNetworkDisplayLabel } from './networks';
+import { getBuenosAiresClockParts } from './official-usd-rules';
 import type {
   ArbitrageOpportunity,
   MarketSnapshot,
   WhatsappAlertDecision,
   WhatsappAlertEventType,
+  WhatsappAlertP2pMode,
+  WhatsappAlertPreferences,
   WhatsappAlertPublicSubscriber,
   WhatsappAlertSubscriber,
   WhatsappAlertsConfigInfo,
@@ -14,8 +17,30 @@ import type {
 export const ALERT_CAPITAL_ARS = 1_000_000;
 export const ALERT_BASE_PROFIT_PCT = 0.5;
 export const ALERT_STEP_PROFIT_PCT = 0.3;
+export const ALERT_MIN_PROFIT_PCT = 0.05;
+export const ALERT_MAX_PROFIT_PCT = 25;
+export const ALERT_MIN_STEP_PCT = 0.05;
+export const ALERT_MAX_STEP_PCT = 10;
+export const ALERT_MIN_CAPITAL_ARS = 1_000;
+export const ALERT_MAX_CAPITAL_ARS = 500_000_000;
+export const ALERT_DEFAULT_QUIET_START_ART = '23:00';
+export const ALERT_DEFAULT_QUIET_END_ART = '08:00';
 export const ALERT_CHECK_INTERVAL_MINUTES = 5;
 export const ALERT_MAX_SUBSCRIBERS = 25;
+
+export const DEFAULT_WHATSAPP_ALERT_PREFERENCES: WhatsappAlertPreferences = {
+  p2pMode: 'with_p2p',
+  baseProfitPct: ALERT_BASE_PROFIT_PCT,
+  stepProfitPct: ALERT_STEP_PROFIT_PCT,
+  capitalArs: ALERT_CAPITAL_ARS,
+  quietHoursEnabled: false,
+  quietStartArt: ALERT_DEFAULT_QUIET_START_ART,
+  quietEndArt: ALERT_DEFAULT_QUIET_END_ART,
+  useMyPlatforms: false,
+  selectedBanks: null,
+  selectedExchanges: null,
+  enabledPlans: [],
+};
 export const CALLMEBOT_SETUP_URL =
   'https://www.callmebot.com/blog/free-api-whatsapp-messages/';
 export const CALLMEBOT_ACTIVATION_PHRASE =
@@ -100,6 +125,376 @@ export function maskApiKey(apiKey: string): string {
   return `•••${clean.slice(-3)}`;
 }
 
+export function normalizeArtTime(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (
+    !Number.isInteger(h) ||
+    !Number.isInteger(m) ||
+    h < 0 ||
+    h > 23 ||
+    m < 0 ||
+    m > 59
+  ) {
+    return null;
+  }
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function sanitizePlatformSlugList(
+  raw: unknown,
+  maxItems = 100,
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const slug = item.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{1,64}$/.test(slug) || seen.has(slug)) continue;
+    seen.add(slug);
+    result.push(slug);
+    if (result.length >= maxItems) break;
+  }
+  return result;
+}
+
+function clampRounded(
+  value: number,
+  min: number,
+  max: number,
+  decimals = 2,
+): number {
+  const clamped = Math.min(max, Math.max(min, value));
+  if (decimals === 0) return Math.round(clamped);
+  const factor = 10 ** decimals;
+  return Math.round(clamped * factor) / factor;
+}
+
+export function normalizeAlertPreferences(
+  raw?: Partial<WhatsappAlertPreferences> | Record<string, unknown> | null,
+): WhatsappAlertPreferences {
+  const obj =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const p2pMode: WhatsappAlertP2pMode =
+    obj.p2pMode === 'without_p2p' ? 'without_p2p' : 'with_p2p';
+  const baseProfitPct =
+    typeof obj.baseProfitPct === 'number' && Number.isFinite(obj.baseProfitPct)
+      ? clampRounded(
+          obj.baseProfitPct,
+          ALERT_MIN_PROFIT_PCT,
+          ALERT_MAX_PROFIT_PCT,
+          2,
+        )
+      : DEFAULT_WHATSAPP_ALERT_PREFERENCES.baseProfitPct;
+  const stepProfitPct =
+    typeof obj.stepProfitPct === 'number' && Number.isFinite(obj.stepProfitPct)
+      ? clampRounded(
+          obj.stepProfitPct,
+          ALERT_MIN_STEP_PCT,
+          ALERT_MAX_STEP_PCT,
+          2,
+        )
+      : DEFAULT_WHATSAPP_ALERT_PREFERENCES.stepProfitPct;
+  const capitalArs =
+    typeof obj.capitalArs === 'number' && Number.isFinite(obj.capitalArs)
+      ? clampRounded(
+          obj.capitalArs,
+          ALERT_MIN_CAPITAL_ARS,
+          ALERT_MAX_CAPITAL_ARS,
+          0,
+        )
+      : DEFAULT_WHATSAPP_ALERT_PREFERENCES.capitalArs;
+
+  const quietStartArt =
+    normalizeArtTime(obj.quietStartArt) ??
+    DEFAULT_WHATSAPP_ALERT_PREFERENCES.quietStartArt;
+  const quietEndArt =
+    normalizeArtTime(obj.quietEndArt) ??
+    DEFAULT_WHATSAPP_ALERT_PREFERENCES.quietEndArt;
+  const quietHoursEnabled =
+    obj.quietHoursEnabled === true && quietStartArt !== quietEndArt;
+
+  const useMyPlatforms = obj.useMyPlatforms === true;
+  const selectedBanks = useMyPlatforms
+    ? obj.selectedBanks === null || obj.selectedBanks === undefined
+      ? null
+      : sanitizePlatformSlugList(obj.selectedBanks)
+    : null;
+  const selectedExchanges = useMyPlatforms
+    ? obj.selectedExchanges === null || obj.selectedExchanges === undefined
+      ? null
+      : sanitizePlatformSlugList(obj.selectedExchanges)
+    : null;
+  const enabledPlans = useMyPlatforms
+    ? sanitizePlatformSlugList(obj.enabledPlans)
+    : [];
+
+  return {
+    p2pMode,
+    baseProfitPct,
+    stepProfitPct,
+    capitalArs,
+    quietHoursEnabled,
+    quietStartArt,
+    quietEndArt,
+    useMyPlatforms,
+    selectedBanks,
+    selectedExchanges,
+    enabledPlans,
+  };
+}
+
+export function validateAlertPreferencesInput(
+  raw: unknown,
+  base: WhatsappAlertPreferences = DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+):
+  | { ok: true; preferences: WhatsappAlertPreferences }
+  | { ok: false; error: string } {
+  const safeBase = normalizeAlertPreferences(base);
+  if (raw === undefined || raw === null) {
+    return { ok: true, preferences: safeBase };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      ok: false,
+      error: 'Formato inválido en las preferencias de alerta.',
+    };
+  }
+
+  const obj = raw as Record<string, unknown>;
+
+  let p2pMode: WhatsappAlertP2pMode = safeBase.p2pMode;
+  if (obj.p2pMode !== undefined) {
+    if (obj.p2pMode !== 'with_p2p' && obj.p2pMode !== 'without_p2p') {
+      return {
+        ok: false,
+        error: 'Modo P2P inválido. Elegí Con P2P o Solo sin P2P.',
+      };
+    }
+    p2pMode = obj.p2pMode;
+  }
+
+  let baseProfitPct = safeBase.baseProfitPct;
+  if (obj.baseProfitPct !== undefined) {
+    if (
+      typeof obj.baseProfitPct !== 'number' ||
+      !Number.isFinite(obj.baseProfitPct) ||
+      obj.baseProfitPct < ALERT_MIN_PROFIT_PCT ||
+      obj.baseProfitPct > ALERT_MAX_PROFIT_PCT
+    ) {
+      return {
+        ok: false,
+        error: `El umbral mínimo debe estar entre ${ALERT_MIN_PROFIT_PCT.toString().replace('.', ',')} % y ${ALERT_MAX_PROFIT_PCT} %.`,
+      };
+    }
+    baseProfitPct = Math.round(obj.baseProfitPct * 100) / 100;
+  }
+
+  let stepProfitPct = safeBase.stepProfitPct;
+  if (obj.stepProfitPct !== undefined) {
+    if (
+      typeof obj.stepProfitPct !== 'number' ||
+      !Number.isFinite(obj.stepProfitPct) ||
+      obj.stepProfitPct < ALERT_MIN_STEP_PCT ||
+      obj.stepProfitPct > ALERT_MAX_STEP_PCT
+    ) {
+      return {
+        ok: false,
+        error: `El escalón de suba debe estar entre ${ALERT_MIN_STEP_PCT.toString().replace('.', ',')} % y ${ALERT_MAX_STEP_PCT} %.`,
+      };
+    }
+    stepProfitPct = Math.round(obj.stepProfitPct * 100) / 100;
+  }
+
+  let capitalArs = safeBase.capitalArs;
+  if (obj.capitalArs !== undefined) {
+    if (
+      typeof obj.capitalArs !== 'number' ||
+      !Number.isFinite(obj.capitalArs) ||
+      obj.capitalArs < ALERT_MIN_CAPITAL_ARS ||
+      obj.capitalArs > ALERT_MAX_CAPITAL_ARS
+    ) {
+      return {
+        ok: false,
+        error:
+          'El capital de referencia debe estar entre $ 1.000 y $ 500.000.000 ARS.',
+      };
+    }
+    capitalArs = Math.round(obj.capitalArs);
+  }
+
+  let quietHoursEnabled = safeBase.quietHoursEnabled;
+  if (obj.quietHoursEnabled !== undefined) {
+    if (typeof obj.quietHoursEnabled !== 'boolean') {
+      return { ok: false, error: 'Valor inválido para horario silencioso.' };
+    }
+    quietHoursEnabled = obj.quietHoursEnabled;
+  }
+
+  let quietStartArt = safeBase.quietStartArt;
+  if (obj.quietStartArt !== undefined) {
+    const parsed = normalizeArtTime(obj.quietStartArt);
+    if (!parsed) {
+      return {
+        ok: false,
+        error: 'Ingresá una hora de inicio válida (HH:MM ART).',
+      };
+    }
+    quietStartArt = parsed;
+  }
+
+  let quietEndArt = safeBase.quietEndArt;
+  if (obj.quietEndArt !== undefined) {
+    const parsed = normalizeArtTime(obj.quietEndArt);
+    if (!parsed) {
+      return {
+        ok: false,
+        error: 'Ingresá una hora de fin válida (HH:MM ART).',
+      };
+    }
+    quietEndArt = parsed;
+  }
+
+  if (quietHoursEnabled && quietStartArt === quietEndArt) {
+    return {
+      ok: false,
+      error: 'El inicio y fin del horario silencioso no pueden ser iguales.',
+    };
+  }
+
+  let useMyPlatforms = safeBase.useMyPlatforms;
+  if (obj.useMyPlatforms !== undefined) {
+    if (typeof obj.useMyPlatforms !== 'boolean') {
+      return { ok: false, error: 'Valor inválido para filtro de plataformas.' };
+    }
+    useMyPlatforms = obj.useMyPlatforms;
+  }
+
+  let selectedBanks: string[] | null = null;
+  let selectedExchanges: string[] | null = null;
+  let enabledPlans: string[] = [];
+
+  if (useMyPlatforms) {
+    if (obj.selectedBanks === undefined) {
+      selectedBanks = safeBase.selectedBanks;
+    } else if (obj.selectedBanks === null) {
+      selectedBanks = null;
+    } else if (Array.isArray(obj.selectedBanks)) {
+      selectedBanks = sanitizePlatformSlugList(obj.selectedBanks);
+    } else {
+      return { ok: false, error: 'Lista de bancos inválida.' };
+    }
+
+    if (obj.selectedExchanges === undefined) {
+      selectedExchanges = safeBase.selectedExchanges;
+    } else if (obj.selectedExchanges === null) {
+      selectedExchanges = null;
+    } else if (Array.isArray(obj.selectedExchanges)) {
+      selectedExchanges = sanitizePlatformSlugList(obj.selectedExchanges);
+    } else {
+      return { ok: false, error: 'Lista de exchanges inválida.' };
+    }
+
+    if (obj.enabledPlans === undefined) {
+      enabledPlans = safeBase.enabledPlans;
+    } else if (Array.isArray(obj.enabledPlans)) {
+      enabledPlans = sanitizePlatformSlugList(obj.enabledPlans);
+    } else {
+      return { ok: false, error: 'Lista de planes inválida.' };
+    }
+
+    if (
+      (selectedBanks !== null && selectedBanks.length === 0) ||
+      (selectedExchanges !== null && selectedExchanges.length === 0)
+    ) {
+      return {
+        ok: false,
+        error:
+          'Seleccioná al menos 1 banco y 1 exchange en Mis plataformas para activar este filtro.',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    preferences: {
+      p2pMode,
+      baseProfitPct,
+      stepProfitPct,
+      capitalArs,
+      quietHoursEnabled,
+      quietStartArt,
+      quietEndArt,
+      useMyPlatforms,
+      selectedBanks,
+      selectedExchanges,
+      enabledPlans,
+    },
+  };
+}
+
+function sameNullableSlugArray(
+  a: string[] | null,
+  b: string[] | null,
+): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((item) => setB.has(item));
+}
+
+export function haveAlertEvaluationRulesChanged(
+  prev: WhatsappAlertPreferences,
+  next: WhatsappAlertPreferences,
+): boolean {
+  if (prev.p2pMode !== next.p2pMode) return true;
+  if (Math.abs(prev.baseProfitPct - next.baseProfitPct) > 1e-9) return true;
+  if (Math.abs(prev.stepProfitPct - next.stepProfitPct) > 1e-9) return true;
+  if (prev.capitalArs !== next.capitalArs) return true;
+  if (prev.useMyPlatforms !== next.useMyPlatforms) return true;
+  if (!sameNullableSlugArray(prev.selectedBanks, next.selectedBanks))
+    return true;
+  if (!sameNullableSlugArray(prev.selectedExchanges, next.selectedExchanges)) {
+    return true;
+  }
+  if (!sameNullableSlugArray(prev.enabledPlans, next.enabledPlans)) return true;
+  return false;
+}
+
+function parseArtMinutes(hhmm: string): number | null {
+  const normalized = normalizeArtTime(hhmm);
+  if (!normalized) return null;
+  const [hStr, mStr] = normalized.split(':');
+  return Number(hStr) * 60 + Number(mStr);
+}
+
+export function isWithinQuietHoursArt(
+  nowMs: number,
+  startArt: string,
+  endArt: string,
+): boolean {
+  const startMinutes = parseArtMinutes(startArt);
+  const endMinutes = parseArtMinutes(endArt);
+  if (
+    startMinutes === null ||
+    endMinutes === null ||
+    startMinutes === endMinutes
+  ) {
+    return false;
+  }
+  const { minutesOfDay } = getBuenosAiresClockParts(nowMs);
+  if (startMinutes < endMinutes) {
+    return minutesOfDay >= startMinutes && minutesOfDay < endMinutes;
+  }
+  return minutesOfDay >= startMinutes || minutesOfDay < endMinutes;
+}
+
 export function toPublicAlertSubscriber(
   subscriber: WhatsappAlertSubscriber,
 ): WhatsappAlertPublicSubscriber {
@@ -110,6 +505,7 @@ export function toPublicAlertSubscriber(
     maskedApiKey: maskApiKey(subscriber.apiKey),
     enabled: subscriber.enabled,
     createdAt: subscriber.createdAt,
+    preferences: normalizeAlertPreferences(subscriber.preferences),
     lastAlertState: subscriber.lastAlertState,
     lastAlertTier: subscriber.lastAlertTier,
     lastNotifiedAt: subscriber.lastNotifiedAt,
@@ -271,6 +667,7 @@ export function formatWhatsappAlertMessage(params: {
   opportunity: ArbitrageOpportunity | null;
   nonP2pOpportunity?: ArbitrageOpportunity | null;
   tierIndex: number | null;
+  preferences?: Partial<WhatsappAlertPreferences> | null;
   nowMs?: number;
   pageUrl?: string;
 }): string {
@@ -279,21 +676,67 @@ export function formatWhatsappAlertMessage(params: {
     opportunity,
     nonP2pOpportunity = null,
     tierIndex,
+    preferences = null,
     nowMs = Date.now(),
     pageUrl = DEFAULT_FINANZAS_PAGE_URL,
   } = params;
+  const prefs = normalizeAlertPreferences(preferences);
   const timeText = formatShortArtTime(nowMs);
-  const capitalText = formatArsRounded(
-    opportunity?.capitalArs ?? ALERT_CAPITAL_ARS,
-  );
+  const mainOpp =
+    prefs.p2pMode === 'without_p2p'
+      ? (nonP2pOpportunity ?? opportunity)
+      : opportunity;
+  const capitalText = formatArsRounded(mainOpp?.capitalArs ?? prefs.capitalArs);
+  const hasPlatformFilter =
+    prefs.useMyPlatforms &&
+    (prefs.selectedBanks !== null ||
+      prefs.selectedExchanges !== null ||
+      prefs.enabledPlans.length > 0);
+  const metaLine = hasPlatformFilter
+    ? `Capital: ${capitalText} · Mis plataformas`
+    : `Capital: ${capitalText}`;
+
+  if (prefs.p2pMode === 'without_p2p') {
+    if (event === 'dropped_below') {
+      return [
+        `📉 *Bajó de ${formatPct(prefs.baseProfitPct)}* · ${timeText}`,
+        metaLine,
+        '',
+        formatDroppedRouteLine('Sin P2P', mainOpp),
+        '',
+        pageUrl,
+      ].join('\n');
+    }
+
+    const opp = mainOpp!;
+    const currentThreshold = tierThresholdPct(
+      tierIndex ?? 0,
+      prefs.baseProfitPct,
+      prefs.stepProfitPct,
+    );
+    const header =
+      event === 'step_up'
+        ? `📈 *Subió sobre ${formatPct(currentThreshold)}* · ${timeText}`
+        : `🚀 *Oportunidad de arbitraje* · ${timeText}`;
+
+    return [
+      header,
+      metaLine,
+      '',
+      formatRouteBlock('Sin P2P', opp),
+      '',
+      pageUrl,
+    ].join('\n');
+  }
+
   const nonP2pSameAsMain = Boolean(
     opportunity && nonP2pOpportunity && nonP2pOpportunity.id === opportunity.id,
   );
 
   if (event === 'dropped_below') {
     return [
-      `📉 *Bajó de ${formatPct(ALERT_BASE_PROFIT_PCT)}* · ${timeText}`,
-      `Capital: ${capitalText}`,
+      `📉 *Bajó de ${formatPct(prefs.baseProfitPct)}* · ${timeText}`,
+      metaLine,
       '',
       formatDroppedRouteLine('Con P2P', opportunity),
       formatDroppedRouteLine('Sin P2P', nonP2pOpportunity, nonP2pSameAsMain),
@@ -303,7 +746,11 @@ export function formatWhatsappAlertMessage(params: {
   }
 
   const opp = opportunity!;
-  const currentThreshold = tierThresholdPct(tierIndex ?? 0);
+  const currentThreshold = tierThresholdPct(
+    tierIndex ?? 0,
+    prefs.baseProfitPct,
+    prefs.stepProfitPct,
+  );
   const header =
     event === 'step_up'
       ? `📈 *Subió sobre ${formatPct(currentThreshold)}* · ${timeText}`
@@ -311,7 +758,7 @@ export function formatWhatsappAlertMessage(params: {
 
   return [
     header,
-    `Capital: ${capitalText}`,
+    metaLine,
     '',
     formatRouteBlock('Con P2P', opp),
     '',
@@ -321,24 +768,56 @@ export function formatWhatsappAlertMessage(params: {
   ].join('\n');
 }
 
+function formatRuleSummaryForWhatsapp(prefs: WhatsappAlertPreferences): string {
+  const modeLabel =
+    prefs.p2pMode === 'without_p2p' ? 'Solo sin P2P' : 'Con P2P';
+  const extras: string[] = [];
+  if (prefs.quietHoursEnabled) {
+    extras.push(`silencio ${prefs.quietStartArt}–${prefs.quietEndArt} ART`);
+  }
+  if (prefs.useMyPlatforms) {
+    extras.push('Mis plataformas');
+  }
+  const suffix = extras.length > 0 ? ` · ${extras.join(' · ')}` : '';
+  return `Regla: ${modeLabel} · ≥ ${formatPct(prefs.baseProfitPct)} (+${formatPct(prefs.stepProfitPct, false)}) · ${formatArsRounded(prefs.capitalArs)}${suffix}`;
+}
+
 export function formatWhatsappTestMessage(
   label: string,
   isWelcome = false,
   pageUrl = DEFAULT_FINANZAS_PAGE_URL,
+  rawPreferences?: Partial<WhatsappAlertPreferences> | null,
 ): string {
+  const prefs = normalizeAlertPreferences(rawPreferences);
   const greeting = label ? `Hola ${label}, ` : '';
+  const modeText =
+    prefs.p2pMode === 'without_p2p' ? 'solo sin P2P' : 'con y sin P2P';
+
   if (isWelcome) {
-    return [
+    const lines = [
       '✅ *Alertas activadas*',
-      `${greeting ? `${greeting}revisamos` : 'Revisamos'} cada ${ALERT_CHECK_INTERVAL_MINUTES} min la mejor vuelta con ${formatArsRounded(ALERT_CAPITAL_ARS)} (con y sin P2P).`,
-      `Te avisamos al superar +0,50 %, en cada suba de +0,30 % y si vuelve a bajar.`,
-      '',
-      pageUrl,
-    ].join('\n');
+      `${greeting ? `${greeting}revisamos` : 'Revisamos'} cada ${ALERT_CHECK_INTERVAL_MINUTES} min la mejor vuelta con ${formatArsRounded(prefs.capitalArs)} (${modeText}).`,
+      `Te avisamos al superar ${formatPct(prefs.baseProfitPct)}, en cada suba de +${formatPct(prefs.stepProfitPct, false)} y si vuelve a bajar.`,
+    ];
+    if (prefs.quietHoursEnabled || prefs.useMyPlatforms) {
+      const extras: string[] = [];
+      if (prefs.quietHoursEnabled) {
+        extras.push(
+          `Silencio: ${prefs.quietStartArt}–${prefs.quietEndArt} ART`,
+        );
+      }
+      if (prefs.useMyPlatforms) {
+        extras.push('Filtro: Mis plataformas');
+      }
+      lines.push(extras.join(' · '));
+    }
+    lines.push('', pageUrl);
+    return lines.join('\n');
   }
   return [
     '✅ *Prueba de alerta*',
     `${greeting ? `${greeting}tus` : 'Tus'} alertas de Arbitraje Financiero están funcionando bien.`,
+    formatRuleSummaryForWhatsapp(prefs),
     '',
     pageUrl,
   ].join('\n');
@@ -346,8 +825,8 @@ export function formatWhatsappTestMessage(
 
 /**
  * Máquina de estados anti-spam por suscriptor:
- * - El disparador sigue siendo únicamente la mejor vuelta con P2P (>= 0,5 %, saltos +0,3 %, bajada < 0,5 %).
- * - Cada aviso muestra el rendimiento Con P2P y Sin P2P como referencia rápida.
+ * - Evalúa según las preferencias del usuario (Con P2P / Solo sin P2P, umbral mínimo %, escalón +%, horario silencioso ART).
+ * - En modo Con P2P, cada aviso muestra Con P2P y Sin P2P como referencia rápida; en Solo sin P2P, muestra únicamente Sin P2P.
  */
 export function evaluateSubscriberAlert(params: {
   subscriber: WhatsappAlertSubscriber;
@@ -363,6 +842,7 @@ export function evaluateSubscriberAlert(params: {
     nowMs = Date.now(),
     pageUrl = DEFAULT_FINANZAS_PAGE_URL,
   } = params;
+  const prefs = normalizeAlertPreferences(subscriber.preferences);
 
   if (!subscriber.enabled) {
     return {
@@ -371,17 +851,43 @@ export function evaluateSubscriberAlert(params: {
       message: null,
       nextState: subscriber.lastAlertState,
       nextTier: subscriber.lastAlertTier,
+      notifiedPct: null,
     };
   }
 
+  if (
+    prefs.quietHoursEnabled &&
+    isWithinQuietHoursArt(nowMs, prefs.quietStartArt, prefs.quietEndArt)
+  ) {
+    return {
+      shouldSend: false,
+      event: null,
+      message: null,
+      nextState: subscriber.lastAlertState,
+      nextTier: subscriber.lastAlertTier,
+      notifiedPct: null,
+    };
+  }
+
+  const primaryOpportunity =
+    prefs.p2pMode === 'without_p2p'
+      ? (bestNonP2pOpportunity ??
+        (bestOpportunity && !bestOpportunity.isP2pRoute
+          ? bestOpportunity
+          : null))
+      : bestOpportunity;
+
   const profitPct =
-    bestOpportunity && Number.isFinite(bestOpportunity.profitPct)
-      ? bestOpportunity.profitPct
+    primaryOpportunity && Number.isFinite(primaryOpportunity.profitPct)
+      ? primaryOpportunity.profitPct
       : null;
-  const currentTier = profitPct !== null ? computeProfitTier(profitPct) : null;
+  const currentTier =
+    profitPct !== null
+      ? computeProfitTier(profitPct, prefs.baseProfitPct, prefs.stepProfitPct)
+      : null;
 
   if (subscriber.lastAlertState === 'below') {
-    if (currentTier !== null && bestOpportunity) {
+    if (currentTier !== null && primaryOpportunity) {
       return {
         shouldSend: true,
         event: 'crossed_above',
@@ -390,11 +896,13 @@ export function evaluateSubscriberAlert(params: {
           opportunity: bestOpportunity,
           nonP2pOpportunity: bestNonP2pOpportunity,
           tierIndex: currentTier,
+          preferences: prefs,
           nowMs,
           pageUrl,
         }),
         nextState: 'above',
         nextTier: currentTier,
+        notifiedPct: profitPct,
       };
     }
     return {
@@ -403,11 +911,12 @@ export function evaluateSubscriberAlert(params: {
       message: null,
       nextState: 'below',
       nextTier: null,
+      notifiedPct: null,
     };
   }
 
   // subscriber.lastAlertState === 'above'
-  if (currentTier === null || !bestOpportunity) {
+  if (currentTier === null || !primaryOpportunity) {
     return {
       shouldSend: true,
       event: 'dropped_below',
@@ -416,11 +925,13 @@ export function evaluateSubscriberAlert(params: {
         opportunity: bestOpportunity,
         nonP2pOpportunity: bestNonP2pOpportunity,
         tierIndex: null,
+        preferences: prefs,
         nowMs,
         pageUrl,
       }),
       nextState: 'below',
       nextTier: null,
+      notifiedPct: profitPct,
     };
   }
 
@@ -434,11 +945,13 @@ export function evaluateSubscriberAlert(params: {
         opportunity: bestOpportunity,
         nonP2pOpportunity: bestNonP2pOpportunity,
         tierIndex: currentTier,
+        preferences: prefs,
         nowMs,
         pageUrl,
       }),
       nextState: 'above',
       nextTier: currentTier,
+      notifiedPct: profitPct,
     };
   }
 
@@ -448,12 +961,14 @@ export function evaluateSubscriberAlert(params: {
     message: null,
     nextState: 'above',
     nextTier: previousTier,
+    notifiedPct: null,
   };
 }
 
-function selectBestForMode(
+function selectBestForOptions(
   snapshot: MarketSnapshot,
   includeP2p: boolean,
+  prefs: WhatsappAlertPreferences,
 ): ArbitrageOpportunity | null {
   const opportunities = computeArbitrageOpportunities({
     officialUsd: snapshot.officialUsd,
@@ -464,35 +979,72 @@ function selectBestForMode(
     usdcArs: snapshot.usdcArs ?? [],
     usdcFees: snapshot.usdcFees ?? {},
     options: {
-      capitalArs: ALERT_CAPITAL_ARS,
+      capitalArs: prefs.capitalArs,
       includeP2p,
       onlyOperableNow: true,
       includeIncompatible: false,
-      enabledPlans: [],
+      selectedBanks:
+        prefs.useMyPlatforms && prefs.selectedBanks !== null
+          ? prefs.selectedBanks
+          : undefined,
+      selectedExchanges:
+        prefs.useMyPlatforms && prefs.selectedExchanges !== null
+          ? prefs.selectedExchanges
+          : undefined,
+      enabledPlans: prefs.useMyPlatforms ? prefs.enabledPlans : [],
       maxResults: 1,
     },
   });
   return opportunities[0] ?? null;
 }
 
+export function selectBestAlertOpportunitiesForPreferences(
+  snapshot: MarketSnapshot,
+  rawPreferences?: Partial<WhatsappAlertPreferences> | null,
+): {
+  withP2p: ArbitrageOpportunity | null;
+  withoutP2p: ArbitrageOpportunity | null;
+} {
+  const prefs = normalizeAlertPreferences(rawPreferences);
+  const withoutP2p = selectBestForOptions(snapshot, false, prefs);
+  if (prefs.p2pMode === 'without_p2p') {
+    return {
+      withP2p: null,
+      withoutP2p,
+    };
+  }
+  return {
+    withP2p: selectBestForOptions(snapshot, true, prefs),
+    withoutP2p,
+  };
+}
+
 export function selectBestAlertOpportunity(
   snapshot: MarketSnapshot,
 ): ArbitrageOpportunity | null {
-  return selectBestForMode(snapshot, true);
+  return selectBestForOptions(
+    snapshot,
+    true,
+    DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  );
 }
 
 export function selectBestNonP2pAlertOpportunity(
   snapshot: MarketSnapshot,
 ): ArbitrageOpportunity | null {
-  return selectBestForMode(snapshot, false);
+  return selectBestForOptions(
+    snapshot,
+    false,
+    DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  );
 }
 
 export function selectBestAlertOpportunities(snapshot: MarketSnapshot): {
   withP2p: ArbitrageOpportunity | null;
   withoutP2p: ArbitrageOpportunity | null;
 } {
-  return {
-    withP2p: selectBestAlertOpportunity(snapshot),
-    withoutP2p: selectBestNonP2pAlertOpportunity(snapshot),
-  };
+  return selectBestAlertOpportunitiesForPreferences(
+    snapshot,
+    DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  );
 }
