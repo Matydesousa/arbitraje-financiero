@@ -434,7 +434,15 @@ const handler: WorkerHandler = {
           snapshot,
           skipIfFresh: true,
         }),
-        dispatchWhatsappAlertsForSnapshot(env, snapshot, { nowMs }),
+        dispatchWhatsappAlertsForSnapshot(env, snapshot, {
+          nowMs,
+          getSnapshotForCapital: (capitalArs) =>
+            getMarketSnapshot({
+              capitalArs,
+              forceRefresh: false,
+              nowMs,
+            }).catch(() => null),
+        }),
       ]);
     }
 

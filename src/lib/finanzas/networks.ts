@@ -242,12 +242,47 @@ interface VerifiedPlatformDocEntry {
   updatedAt: string;
 }
 
-const DOC_VERIFIED_ISO = '2026-12-06T00:00:00.000Z';
+export const FEE_STALE_THRESHOLD_SECONDS = 7 * 24 * 60 * 60; // 7 días
+
+const DOC_VERIFIED_ISO = '2026-12-15T00:00:00.000Z';
 
 const TON_MEMO_ES =
   'La red TON requiere MEMO/comentario en transferencias hacia o desde exchanges custodiales; verificalo antes de enviar.';
 const TON_MEMO_EN =
   'TON custodial transfers require a MEMO/comment; verify it in the deposit screen before sending.';
+
+function depositOnlyDocEntry(requiresMemo = false): VerifiedPlatformDocEntry {
+  return {
+    withdraw: null,
+    depositFee: 0,
+    withdrawEnabled: false,
+    depositEnabled: true,
+    requiresMemo,
+    updatedAt: DOC_VERIFIED_ISO,
+  };
+}
+
+function twoWayDocEntry(withdraw: number): VerifiedPlatformDocEntry {
+  return {
+    withdraw,
+    depositFee: 0,
+    withdrawEnabled: true,
+    depositEnabled: true,
+    requiresMemo: false,
+    updatedAt: DOC_VERIFIED_ISO,
+  };
+}
+
+const ARQ_USDT_NETWORKS: Record<string, VerifiedPlatformDocEntry> = {
+  POLYGON: depositOnlyDocEntry(),
+  TRON: depositOnlyDocEntry(),
+  ETHEREUM: depositOnlyDocEntry(),
+};
+
+const ARQ_USDC_NETWORKS: Record<string, VerifiedPlatformDocEntry> = {
+  POLYGON: depositOnlyDocEntry(),
+  ETHEREUM: depositOnlyDocEntry(),
+};
 
 /**
  * Verified USDT network & fee schedules from official platform documentation/panels
@@ -396,6 +431,72 @@ export const VERIFIED_PLATFORM_USDT_NETWORKS: Record<
       requiresMemo: false,
       updatedAt: DOC_VERIFIED_ISO,
     },
+  },
+  dolarapp: ARQ_USDT_NETWORKS,
+  arq: ARQ_USDT_NETWORKS,
+  ripio: {
+    POLYGON: depositOnlyDocEntry(),
+    ARBITRUM: depositOnlyDocEntry(),
+    BSC: depositOnlyDocEntry(),
+    TRON: depositOnlyDocEntry(),
+    ETHEREUM: depositOnlyDocEntry(),
+  },
+  cocoscrypto: {
+    POLYGON: depositOnlyDocEntry(),
+  },
+};
+
+/**
+ * Verified USDC network & fee schedules from official platform documentation/panels
+ * so USDC loops include ARQ (DolarApp), Ripio, Cocos Crypto, Fiwind, SatoshiTango, Let'sBit and Belo.
+ */
+export const VERIFIED_PLATFORM_USDC_NETWORKS: Record<
+  string,
+  Record<string, VerifiedPlatformDocEntry>
+> = {
+  dolarapp: ARQ_USDC_NETWORKS,
+  arq: ARQ_USDC_NETWORKS,
+  ripio: {
+    POLYGON: depositOnlyDocEntry(),
+    ARBITRUM: depositOnlyDocEntry(),
+    BSC: depositOnlyDocEntry(),
+    ETHEREUM: depositOnlyDocEntry(),
+  },
+  cocoscrypto: {
+    POLYGON: depositOnlyDocEntry(),
+  },
+  fiwind: {
+    POLYGON: twoWayDocEntry(0.5),
+    BSC: twoWayDocEntry(0.5),
+    ARBITRUM: twoWayDocEntry(0.5),
+    OPTIMISM: twoWayDocEntry(0.5),
+    BASE: twoWayDocEntry(0.5),
+    ETHEREUM: twoWayDocEntry(0.53),
+    SOLANA: twoWayDocEntry(1),
+  },
+  satoshitango: {
+    POLYGON: twoWayDocEntry(0),
+    BSC: twoWayDocEntry(0),
+    ARBITRUM: twoWayDocEntry(0),
+    OPTIMISM: twoWayDocEntry(0),
+    SOLANA: twoWayDocEntry(0),
+    AVALANCHE: twoWayDocEntry(0.5),
+    ETHEREUM: twoWayDocEntry(2),
+  },
+  letsbit: {
+    POLYGON: twoWayDocEntry(0.01),
+    SOLANA: twoWayDocEntry(0),
+    BSC: twoWayDocEntry(0.18),
+    ETHEREUM: twoWayDocEntry(1.02),
+  },
+  belo: {
+    POLYGON: twoWayDocEntry(1),
+    ARBITRUM: twoWayDocEntry(1),
+    OPTIMISM: twoWayDocEntry(1),
+    BSC: twoWayDocEntry(1),
+    BASE: twoWayDocEntry(1),
+    SOLANA: twoWayDocEntry(1),
+    ETHEREUM: twoWayDocEntry(2),
   },
 };
 
@@ -645,29 +746,37 @@ export function mergeUsdtFeesSources(params: {
   officialApis?: Partial<UsdtFeesMap>;
   includeVerifiedDocs?: boolean;
   coin?: StablecoinSymbol;
+  nowMs?: number;
 }): UsdtFeesMap {
   const {
     criptoya,
     officialApis = {},
     includeVerifiedDocs = true,
     coin = 'USDT',
+    nowMs,
   } = params;
-  const applyUsdtDocs = includeVerifiedDocs && coin === 'USDT';
+  const docCatalog = !includeVerifiedDocs
+    ? {}
+    : coin === 'USDC'
+      ? VERIFIED_PLATFORM_USDC_NETWORKS
+      : VERIFIED_PLATFORM_USDT_NETWORKS;
+  const nowSec =
+    typeof nowMs === 'number' && Number.isFinite(nowMs)
+      ? Math.floor(nowMs / 1000)
+      : null;
   const merged: UsdtFeesMap = {};
 
   const slugs = new Set<string>([
     ...Object.keys(criptoya),
     ...Object.keys(officialApis),
-    ...(applyUsdtDocs ? Object.keys(VERIFIED_PLATFORM_USDT_NETWORKS) : []),
+    ...Object.keys(docCatalog),
   ]);
 
   for (const rawSlug of slugs) {
     const slug = rawSlug.toLowerCase();
     const cyMap = criptoya[slug] ?? {};
     const apiMap = officialApis[slug] ?? {};
-    const docMap = applyUsdtDocs
-      ? (VERIFIED_PLATFORM_USDT_NETWORKS[slug] ?? {})
-      : {};
+    const docMap = docCatalog[slug] ?? {};
 
     const netKeys = new Set<string>([
       ...Object.keys(cyMap),
@@ -695,17 +804,27 @@ export function mergeUsdtFeesSources(params: {
       }
 
       const cyWithdraw = cyEntry ? parseFeeNumber(cyEntry.withdraw) : null;
+      const cyFresh =
+        nowSec === null ||
+        !cyEntry ||
+        (cyEntry.time ?? 0) <= 0 ||
+        nowSec - cyEntry.time <= FEE_STALE_THRESHOLD_SECONDS;
       const cyIsLive = Boolean(
-        cyEntry && (cyEntry.time ?? 0) > 0 && cyWithdraw !== null,
+        cyEntry && (cyEntry.time ?? 0) > 0 && cyWithdraw !== null && cyFresh,
       );
 
       if (cyEntry && cyIsLive) {
+        const withdrawEnabled =
+          cyWithdraw !== null
+            ? docEntry?.withdrawEnabled === false
+              ? true
+              : (docEntry?.withdrawEnabled ?? cyEntry.withdrawEnabled ?? true)
+            : (docEntry?.withdrawEnabled ?? cyEntry.withdrawEnabled ?? true);
         slugResult[canonical] = {
           withdraw: cyWithdraw,
           time: cyEntry.time,
           depositFee: docEntry?.depositFee ?? cyEntry.depositFee ?? 0,
-          withdrawEnabled:
-            docEntry?.withdrawEnabled ?? cyEntry.withdrawEnabled ?? true,
+          withdrawEnabled,
           depositEnabled:
             docEntry?.depositEnabled ?? cyEntry.depositEnabled ?? true,
           minWithdrawUsdt:

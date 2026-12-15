@@ -992,10 +992,10 @@ function selectBestForOptions(
           ? prefs.selectedExchanges
           : undefined,
       enabledPlans: prefs.useMyPlatforms ? prefs.enabledPlans : [],
-      maxResults: 1,
+      maxResults: 10,
     },
   });
-  return opportunities[0] ?? null;
+  return opportunities.find((o) => o.isOperable) ?? null;
 }
 
 export function selectBestAlertOpportunitiesForPreferences(

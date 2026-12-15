@@ -46,7 +46,10 @@ import {
 } from '../src/lib/finanzas/history';
 import { computeHotEntitiesRanking } from '../src/lib/finanzas/hot-ranking';
 import {
+  applyArqDualStablecoinEnrichment,
+  applyBinanceP2pArsSanitization,
   applyLocalArP2pUsdSanitization,
+  parseBinanceP2pLocalArsPrice,
   parseBinanceP2pLocalUsdPrice,
 } from '../src/lib/finanzas/p2p-usd';
 import {
@@ -64,6 +67,7 @@ import {
   normalizeCallMeBotApiKey,
   normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
+  selectBestAlertOpportunities,
   toPublicAlertSubscriber,
   validateAlertPreferencesInput,
 } from '../src/lib/finanzas/alerts';
@@ -757,13 +761,13 @@ test('logos de entidades: ninguna entidad curada queda sin logo HTTPS, incluye d
   );
   expect(missingLogos).toEqual([]);
 
-  // Entidad descubierta de CriptoYa (dolarapp) toma metadatos y logo oficial
+  // Entidad descubierta de CriptoYa (dolarapp) toma metadatos ARQ y logo oficial
   const dolarApp = catalogWithoutUpstream.find((e) => e.slug === 'dolarapp');
   expect(dolarApp).toBeDefined();
-  expect(dolarApp?.name).toBe('DolarApp');
-  expect(dolarApp?.officialUrl).toBe('https://www.dolarapp.com/');
+  expect(dolarApp?.name).toBe('ARQ (DolarApp)');
+  expect(dolarApp?.officialUrl).toBe('https://arqfinance.com/');
   expect(dolarApp?.logoUrl).toBe(
-    'https://api.argentinadatos.com/static/logos/dolarapp.png',
+    'https://api.argentinadatos.com/static/logos/arq.png',
   );
 
   // Entidad descubierta dinámicamente sin logo upstream usa favicon del sitio oficial
@@ -2909,4 +2913,351 @@ test('alertas WhatsApp worker service: legado KV, reglas independientes por usua
   expect(customMsg).toMatch(/\$\s*3\.000\.000/);
   expect(customMsg).toContain('Mis plataformas');
   expect(customMsg).not.toContain('*Con P2P:*');
+});
+
+test('ARQ (ex DolarApp): enriquecimiento dual USDT/USDC, redes USDC verificadas y expiración de fees', () => {
+  const nowMs = Date.parse('2026-12-15T12:30:00.000Z');
+  const nowSec = Math.floor(nowMs / 1000);
+
+  // 1. mergeUsdtFeesSources con includeVerifiedDocs: true para USDC habilita dolarapp/arq, fiwind, ripio, etc.
+  const usdcFees = mergeUsdtFeesSources({
+    criptoya: {},
+    includeVerifiedDocs: true,
+    coin: 'USDC',
+    nowMs,
+  });
+  expect(usdcFees.dolarapp?.POLYGON?.depositEnabled).toBe(true);
+  expect(usdcFees.dolarapp?.POLYGON?.withdrawEnabled).toBe(false);
+  expect(usdcFees.dolarapp?.POLYGON?.verified).toBe(true);
+  expect(usdcFees.fiwind?.POLYGON?.withdraw).toBe(0.5);
+  expect(usdcFees.ripio?.POLYGON?.depositEnabled).toBe(true);
+
+  // 2. Fees de CriptoYa con >7 días de antigüedad expiran cuando se pasa nowMs
+  const staleFeeTime = nowSec - 10 * 24 * 60 * 60; // 10 días atrás
+  const usdtFees = mergeUsdtFeesSources({
+    criptoya: parseCriptoYaUsdtFees({
+      decrypto: {
+        USDT: {
+          BSC: { withdraw: 0, time: staleFeeTime },
+        },
+      },
+      fiwind: {
+        USDT: {
+          POLYGON: { withdraw: 0.5, time: nowSec - 30 },
+        },
+      },
+    }),
+    includeVerifiedDocs: true,
+    coin: 'USDT',
+    nowMs,
+  });
+  expect(usdtFees.decrypto?.BSC?.verified).toBe(false);
+  expect(usdtFees.fiwind?.POLYGON?.verified).toBe(true);
+  expect(usdtFees.dolarapp?.POLYGON?.depositEnabled).toBe(true);
+  expect(usdtFees.dolarapp?.TRON?.depositEnabled).toBe(true);
+
+  // 3. applyArqDualStablecoinEnrichment elige ComparaDólar `arq` más fresco y lo espeja en USDT/ARS
+  const staleCyDolarapp = makeCrypto({
+    slug: 'dolarapp',
+    name: 'ARQ (DolarApp)',
+    bid: 1745,
+    totalBid: 1745,
+    time: nowSec - 60,
+    arsWithdrawMethod: 'cvu_cbu',
+    url: 'https://arqfinance.com/',
+  });
+  const enriched = applyArqDualStablecoinEnrichment({
+    usdcArs: [staleCyDolarapp],
+    usdtArs: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        bid: 1751,
+        totalBid: 1751,
+        time: nowSec - 15,
+      }),
+    ],
+    comparaDolarUsdc: [
+      {
+        slug: 'eluter',
+        bid: 1790,
+        totalBid: 1790,
+        time: new Date(nowMs - 10_000).toISOString(),
+        conditions: 'Solo para PyMEs',
+        stale: false,
+      },
+      {
+        slug: 'arq',
+        ask: 1761.5,
+        totalAsk: 1761.5,
+        bid: 1758.5,
+        totalBid: 1758.5,
+        time: new Date(nowMs - 10_000).toISOString(),
+        conditions: null,
+        stale: false,
+        url: 'https://arqfinance.com/',
+      },
+    ],
+    nowMs,
+    staleThresholdSeconds: 300,
+  });
+
+  expect(enriched.usdcArs[0].slug).toBe('dolarapp');
+  expect(enriched.usdcArs[0].totalBid).toBe(1758.5);
+  expect(enriched.usdcArs.some((q) => q.slug === 'eluter')).toBe(false);
+  const arqUsdt = enriched.usdtArs.find((q) => q.slug === 'dolarapp');
+  expect(arqUsdt?.totalBid).toBe(1758.5);
+
+  // 4. Circuito completo sin P2P vendiendo USDT y USDC en ARQ (dolarapp) vía Polygon
+  const bank = makeBank({ slug: 'brubank', name: 'Brubank', ask: 1645 });
+  const opps = computeArbitrageOpportunities({
+    officialUsd: [bank],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.06,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: enriched.usdtArs,
+    usdtFees,
+    usdcUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.061,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdcArs: enriched.usdcArs,
+    usdcFees,
+    options: {
+      capitalArs: 1_000_000,
+      onlyOperableNow: true,
+      includeP2p: false,
+    },
+  });
+
+  expect(opps.length).toBeGreaterThanOrEqual(2);
+  expect(opps[0].sellUsdt.slug).toBe('dolarapp');
+  expect(opps[0].stablecoin).toBe('USDT');
+  expect(opps[0].transferNetwork).toBe('POLYGON');
+  expect(opps[0].isOperable).toBe(true);
+  expect(
+    opps.some((o) => o.sellUsdt.slug === 'dolarapp' && o.stablecoin === 'USDC'),
+  ).toBe(true);
+});
+
+test('Binance P2P ARS: filtra comerciantes locales, descuenta taker fee e inyecta USDC/ARS', () => {
+  const rawBinanceArs = {
+    data: [
+      {
+        advertiser: { userType: 'user', monthFinishRate: 0.7 },
+        adv: {
+          price: '1775.00',
+          surplusAmount: '5000',
+          minSingleTransAmount: '100000',
+          maxSingleTransAmount: '5000000',
+          isTradable: true,
+          tradeMethods: [{ identifier: 'BankArgentina' }],
+        },
+      },
+      {
+        advertiser: { userType: 'merchant', monthFinishRate: 0.99 },
+        adv: {
+          price: '1765.00',
+          surplusAmount: '5000',
+          minSingleTransAmount: '100000',
+          maxSingleTransAmount: '5000000',
+          isTradable: true,
+          tradeMethods: [{ identifier: 'CashInPerson' }], // no bancario local
+        },
+      },
+      {
+        advertiser: { userType: 'merchant', monthFinishRate: 0.995 },
+        adv: {
+          price: '1754.00',
+          surplusAmount: '10000',
+          minSingleTransAmount: '200000',
+          maxSingleTransAmount: '8000000',
+          isTradable: true,
+          tradeMethods: [{ identifier: 'BankArgentina' }],
+        },
+      },
+    ],
+  };
+
+  const parsed = parseBinanceP2pLocalArsPrice(rawBinanceArs, {
+    targetArsAmount: 1_000_000,
+  });
+  expect(parsed).not.toBeNull();
+  expect(parsed!.bid).toBe(1754);
+  expect(parsed!.totalBid).toBeLessThan(1754);
+  expect(parsed!.totalBid).toBeGreaterThan(1753);
+
+  const nowMs = Date.parse('2026-12-15T12:30:00.000Z');
+  const sanitized = applyBinanceP2pArsSanitization({
+    quotes: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        bid: 1750,
+        totalBid: 1750,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    binanceLocalArsQuote: {
+      bid: parsed!.bid,
+      totalBid: parsed!.totalBid,
+      fetchedAtMs: nowMs,
+    },
+    nowMs,
+  });
+  expect(sanitized[0].slug).toBe('binancep2p');
+  expect(sanitized[0].totalBid).toBe(parsed!.totalBid);
+  expect(sanitized[0].arsWithdrawMethod).toBe('p2p');
+});
+
+test('operabilidad estricta: fees desconocidos o no verificados no son operables ni disparan alertas', () => {
+  const bank = makeBank({ slug: 'brubank', name: 'Brubank', ask: 1600 });
+  const buy = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.0,
+    usdDepositMethod: 'cbu_ar',
+  });
+  const sell = makeCrypto({
+    slug: 'satoshitango',
+    name: 'SatoshiTango',
+    totalBid: 1760,
+    arsWithdrawMethod: 'cvu_cbu',
+  });
+
+  // Fee desconocido (`withdraw: null`, `time: 0`) -> NO operable y emite warning
+  const unknownRoute = evaluateSingleArbitrageRoute({
+    bank,
+    buyUsdt: buy,
+    sellUsdt: sell,
+    usdtFees: {
+      fiwind: { POLYGON: { withdraw: null, time: 0, verified: false } },
+      satoshitango: {
+        POLYGON: { withdraw: 0, time: 1797337000, verified: true },
+      },
+    },
+    capitalArs: 1_000_000,
+  });
+  expect(unknownRoute.isOperable).toBe(false);
+  expect(unknownRoute.warnings).toContain(
+    'Costo de retiro on-chain desconocido',
+  );
+
+  // En alertas: si la única ruta tiene fee no verificado (`time: 0`), no dispara aunque el profit aparente sea alto
+  const unverifiedSnapshot: MarketSnapshot = {
+    fetchedAt: '2026-12-15T15:00:00.000Z',
+    capitalArs: 1_000_000,
+    volumeUsdt: 600,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [bank],
+    usdtUsd: [buy],
+    usdtArs: [sell],
+    usdtFees: {
+      fiwind: { POLYGON: { withdraw: 0, time: 0, verified: false } },
+      satoshitango: { POLYGON: { withdraw: 0, time: 0, verified: false } },
+    },
+    opportunities: [],
+  };
+  const selected = selectBestAlertOpportunities(unverifiedSnapshot);
+  expect(selected.withP2p).toBeNull();
+  expect(selected.withoutP2p).toBeNull();
+});
+
+test('alertas WhatsApp worker service: consulta snapshot por bucket de volumen según capital del usuario', async () => {
+  const kv = createFakeKv();
+  const env: WorkerEnv = {
+    FINANZAS_HISTORY: kv,
+    ASSETS: { fetch: async () => new Response('ok') },
+  };
+  const sentCalls: string[] = [];
+  const mockFetch: typeof fetch = async (input) => {
+    sentCalls.push(typeof input === 'string' ? input : input.toString());
+    return new Response('Message queued', { status: 200 });
+  };
+
+  await addAlertSubscriber(
+    env,
+    {
+      phone: '+54 9 11 3333-4444',
+      apiKey: '112233',
+      label: 'Ballena',
+      sendWelcome: false,
+      preferences: {
+        ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+        capitalArs: 4_000_000,
+        baseProfitPct: 0.5,
+      },
+    },
+    { fetchImpl: mockFetch, nowMs: 1_797_337_000_000 },
+  );
+
+  const makeSnap = (cap: number, sellBid: number): MarketSnapshot => ({
+    fetchedAt: '2026-12-15T15:00:00.000Z',
+    capitalArs: cap,
+    volumeUsdt: Math.round(cap / 1600),
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [makeBank({ slug: 'brubank', name: 'Brubank', ask: 1600 })],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.0,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: [
+      makeCrypto({
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        totalBid: sellBid,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    usdtFees: {
+      fiwind: { TON: { withdraw: 0, time: 1797337000 } },
+      satoshitango: { TON: { withdraw: 0, time: 1797337000 } },
+    },
+    opportunities: [],
+  });
+
+  const requestedCapitals: number[] = [];
+  // En el bucket de 1M (base) habría +1,0 %, pero en el bucket real de 4M por slippage hay solo +0,2 % (< 0,5 %)
+  const res = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    makeSnap(1_000_000, 1616),
+    {
+      fetchImpl: mockFetch,
+      nowMs: Date.parse('2026-12-15T15:00:00.000Z'),
+      getSnapshotForCapital: async (cap) => {
+        requestedCapitals.push(cap);
+        return makeSnap(cap, 1603.2);
+      },
+    },
+  );
+  expect(requestedCapitals).toEqual([4_000_000]);
+  expect(res).toEqual({ checked: 1, sent: 0, errors: 0 });
+  expect(sentCalls).toHaveLength(0);
 });

@@ -1,3 +1,4 @@
+import { bucketVolumeUsdt } from '../src/lib/finanzas/arbitrage';
 import {
   ALERT_MAX_SUBSCRIBERS,
   buildCallMeBotUrl,
@@ -433,10 +434,18 @@ export async function sendTestAlertToSubscriber(
   };
 }
 
+const MAX_EXTRA_SNAPSHOT_BUCKETS_PER_RUN = 3;
+
 export async function dispatchWhatsappAlertsForSnapshot(
   env: WorkerEnv,
   snapshot: MarketSnapshot,
-  options: { nowMs?: number; fetchImpl?: typeof fetch } = {},
+  options: {
+    nowMs?: number;
+    fetchImpl?: typeof fetch;
+    getSnapshotForCapital?: (
+      capitalArs: number,
+    ) => Promise<MarketSnapshot | null>;
+  } = {},
 ): Promise<{ checked: number; sent: number; errors: number }> {
   const { subscribers } = await loadAlertSubscribers(env);
   const activeCount = subscribers.filter((item) => item.enabled).length;
@@ -447,6 +456,18 @@ export async function dispatchWhatsappAlertsForSnapshot(
   const nowMs = options.nowMs ?? Date.now();
   const fetchImpl = options.fetchImpl ?? fetch;
   const pageUrl = resolveFinanzasPageUrl(env.PUBLIC_SITE_URL);
+  const refUsd =
+    Number.isFinite(snapshot.referenceUsdAsk) && snapshot.referenceUsdAsk > 0
+      ? snapshot.referenceUsdAsk
+      : 1600;
+  const snapshotByVolume = new Map<number, MarketSnapshot>([
+    [bucketVolumeUsdt(snapshot.capitalArs / refUsd), snapshot],
+  ]);
+  if (Number.isFinite(snapshot.volumeUsdt) && snapshot.volumeUsdt > 0) {
+    snapshotByVolume.set(snapshot.volumeUsdt, snapshot);
+  }
+  let extraBucketFetches = 0;
+
   const oppsCache = new Map<
     string,
     {
@@ -464,7 +485,28 @@ export async function dispatchWhatsappAlertsForSnapshot(
     if (!sub.enabled) continue;
 
     const prefs = normalizeAlertPreferences(sub.preferences);
+    const targetVolume = bucketVolumeUsdt(prefs.capitalArs / refUsd);
+    let targetSnapshot = snapshotByVolume.get(targetVolume);
+    if (
+      !targetSnapshot &&
+      options.getSnapshotForCapital &&
+      extraBucketFetches < MAX_EXTRA_SNAPSHOT_BUCKETS_PER_RUN
+    ) {
+      extraBucketFetches += 1;
+      const fetched = await options
+        .getSnapshotForCapital(prefs.capitalArs)
+        .catch(() => null);
+      if (fetched) {
+        targetSnapshot = fetched;
+        snapshotByVolume.set(targetVolume, fetched);
+      } else {
+        snapshotByVolume.set(targetVolume, snapshot);
+      }
+    }
+    const effectiveSnapshot = targetSnapshot ?? snapshot;
+
     const cacheKey = JSON.stringify({
+      volumeBucket: targetVolume,
       p2pMode: prefs.p2pMode,
       capitalArs: prefs.capitalArs,
       useMyPlatforms: prefs.useMyPlatforms,
@@ -474,7 +516,10 @@ export async function dispatchWhatsappAlertsForSnapshot(
     });
     let opps = oppsCache.get(cacheKey);
     if (!opps) {
-      opps = selectBestAlertOpportunitiesForPreferences(snapshot, prefs);
+      opps = selectBestAlertOpportunitiesForPreferences(
+        effectiveSnapshot,
+        prefs,
+      );
       oppsCache.set(cacheKey, opps);
     }
 

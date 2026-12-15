@@ -22,6 +22,8 @@ import type {
 
 export const STALE_THRESHOLD_SECONDS = 900; // 15 minutos
 export const AGING_THRESHOLD_SECONDS = 300; // 5 minutos
+export const CRYPTO_STALE_THRESHOLD_SECONDS = 300; // 5 minutos
+export const CRYPTO_AGING_THRESHOLD_SECONDS = 120; // 2 minutos
 
 const WEEKDAY_INDEX: Record<string, number> = {
   Mon: 1,
@@ -415,6 +417,7 @@ function buildRouteWarnings(params: {
   sell: CryptoQuote;
   usdCompat: UsdTransferCompatibility;
   transferCompatible: boolean;
+  transferHasKnownCost?: boolean;
   isTransferVerified: boolean;
   transferRequiresMemo: boolean;
   transferMeetsMinimums: boolean;
@@ -428,6 +431,7 @@ function buildRouteWarnings(params: {
     sell,
     usdCompat,
     transferCompatible,
+    transferHasKnownCost = true,
     isTransferVerified,
     transferRequiresMemo,
     transferMeetsMinimums,
@@ -476,6 +480,9 @@ function buildRouteWarnings(params: {
   if (!transferCompatible) {
     warnings.push(`Sin red ${stablecoin} común verificada entre exchanges`);
   } else {
+    if (!transferHasKnownCost) {
+      warnings.push('Costo de retiro on-chain desconocido');
+    }
     if (!isTransferVerified) {
       warnings.push('Comisión o compatibilidad de red no verificada');
     }
@@ -534,12 +541,15 @@ export function applyNetworkOverrideToOpportunity(
   const profitPct = (netProfitArs / opp.capitalArs) * 100;
 
   const isUserPlanEligible = opp.isUserPlanEligible ?? true;
+  const transferHasKnownCost = selected.withdrawFeeUsdt !== null;
   const isOperable =
     !opp.hasStaleData &&
     !opp.hasClosedMarket &&
     isUserPlanEligible &&
     opp.usdTransferCompatibility !== 'incompatible' &&
     opp.sellUsdt.arsWithdrawMethod !== 'international' &&
+    selected.verified &&
+    transferHasKnownCost &&
     selected.meetsMinimums;
 
   const warnings = buildRouteWarnings({
@@ -549,6 +559,7 @@ export function applyNetworkOverrideToOpportunity(
     sell: opp.sellUsdt,
     usdCompat: opp.usdTransferCompatibility,
     transferCompatible: true,
+    transferHasKnownCost,
     isTransferVerified: selected.verified,
     transferRequiresMemo: selected.requiresMemo,
     transferMeetsMinimums: selected.meetsMinimums,
@@ -634,6 +645,9 @@ export function evaluateSingleArbitrageRoute(params: {
     transfer.type === 'same_platform' ||
     transfer.type === 'internal' ||
     Boolean(selectedOpt?.verified);
+  const transferHasKnownCost =
+    transfer.type !== 'onchain' ||
+    (selectedOpt !== null && selectedOpt.withdrawFeeUsdt !== null);
   const isTransferBonified =
     transfer.type === 'onchain' && Boolean(selectedOpt?.isBonified);
   const transferRequiresMemo = Boolean(selectedOpt?.requiresMemo);
@@ -654,6 +668,8 @@ export function evaluateSingleArbitrageRoute(params: {
     usdCompat !== 'incompatible' &&
     sell.arsWithdrawMethod !== 'international' &&
     transfer.compatible &&
+    isTransferVerified &&
+    transferHasKnownCost &&
     transferMeetsMinimums;
 
   const withdrawFeeUsdt = transfer.withdrawFeeUsdt;
@@ -689,6 +705,7 @@ export function evaluateSingleArbitrageRoute(params: {
     sell,
     usdCompat,
     transferCompatible: transfer.compatible,
+    transferHasKnownCost,
     isTransferVerified,
     transferRequiresMemo,
     transferMeetsMinimums,

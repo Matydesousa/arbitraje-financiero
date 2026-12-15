@@ -43,6 +43,7 @@ export const ENTITY_LOGO_URLS: Record<string, string> = {
 
   // Billeteras y exchanges cripto (ArgentinaDatos)
   airtm: `${ARGENTINA_DATOS_LOGO_BASE}/airtm.svg`,
+  arq: `${ARGENTINA_DATOS_LOGO_BASE}/arq.png`,
   belo: `${ARGENTINA_DATOS_LOGO_BASE}/belo.png`,
   binance: `${ARGENTINA_DATOS_LOGO_BASE}/binance.png`,
   bitget: `${ARGENTINA_DATOS_LOGO_BASE}/bitget.png`,
