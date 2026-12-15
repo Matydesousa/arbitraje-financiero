@@ -2983,13 +2983,19 @@ test('ARQ (ex DolarApp): enriquecimiento dual USDT/USDC, redes USDC verificadas 
   expect(usdcFees.fiwind?.POLYGON?.withdraw).toBe(0.5);
   expect(usdcFees.ripio?.POLYGON?.depositEnabled).toBe(true);
 
-  // 2. Fees de CriptoYa con >7 días de antigüedad expiran cuando se pasa nowMs
-  const staleFeeTime = nowSec - 10 * 24 * 60 * 60; // 10 días atrás
+  // 2. Fees de CriptoYa de ~15 días (ej. Decrypto) siguen verificados; >60 días (ej. ripioexchange abandonado) expiran con nowMs
+  const activeLagFeeTime = nowSec - 15 * 24 * 60 * 60; // 15 días atrás
+  const staleFeeTime = nowSec - 90 * 24 * 60 * 60; // 90 días atrás
   const usdtFees = mergeUsdtFeesSources({
     criptoya: parseCriptoYaUsdtFees({
       decrypto: {
         USDT: {
-          BSC: { withdraw: 0, time: staleFeeTime },
+          BSC: { withdraw: 0, time: activeLagFeeTime },
+        },
+      },
+      ripioexchange: {
+        USDT: {
+          BSC: { withdraw: 0.02, time: staleFeeTime },
         },
       },
       fiwind: {
@@ -3002,7 +3008,8 @@ test('ARQ (ex DolarApp): enriquecimiento dual USDT/USDC, redes USDC verificadas 
     coin: 'USDT',
     nowMs,
   });
-  expect(usdtFees.decrypto?.BSC?.verified).toBe(false);
+  expect(usdtFees.decrypto?.BSC?.verified).toBe(true);
+  expect(usdtFees.ripioexchange?.BSC?.verified).toBe(false);
   expect(usdtFees.fiwind?.POLYGON?.verified).toBe(true);
   expect(usdtFees.dolarapp?.POLYGON?.depositEnabled).toBe(true);
   expect(usdtFees.dolarapp?.TRON?.depositEnabled).toBe(true);

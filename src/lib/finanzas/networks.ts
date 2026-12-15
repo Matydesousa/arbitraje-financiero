@@ -242,7 +242,7 @@ interface VerifiedPlatformDocEntry {
   updatedAt: string;
 }
 
-export const FEE_STALE_THRESHOLD_SECONDS = 7 * 24 * 60 * 60; // 7 días
+export const FEE_STALE_THRESHOLD_SECONDS = 60 * 24 * 60 * 60; // 60 días
 
 const DOC_VERIFIED_ISO = '2026-12-15T00:00:00.000Z';
 
