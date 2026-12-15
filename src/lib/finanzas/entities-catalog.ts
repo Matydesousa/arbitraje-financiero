@@ -1594,9 +1594,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDC', 'USDT'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Depósitos y retiros ARS locales $ 0; recepción USD en cuenta EE. UU. tarifa fija 3 USDC; conversión USDC/ARS con tipo de cambio implícito en app; retiros ATM 1% (salvo plan bonificado).',
+      'Depósitos y retiros ARS locales $ 0; recepción cripto Polygon $ 0 y Tron/Ethereum 3 USDT/USDC; recepción USD cuenta EE. UU. 3 USDC; conversión USDC/ARS con tipo de cambio implícito en app; retiros ATM 1% (salvo plan bonificado).',
     commissionsEn:
-      'Local ARS deposits & withdrawals $ 0; US account USD wire reception 3 USDC flat fee; USDC/ARS conversion via in-app FX quote; ATM withdrawals 1% (unless waived by plan).',
+      'Local ARS deposits & withdrawals $ 0; crypto deposits Polygon $ 0 and Tron/Ethereum 3 USDT/USDC; US USD wire reception 3 USDC; USDC/ARS conversion via in-app FX quote; ATM withdrawals 1% (unless waived by plan).',
     conditionsEs:
       'Billetera de dólares digitales (USDC) con riel local ARS en Argentina (Garpa S.A. / ARQ) y cuenta receptora USD en EE. UU.',
     conditionsEn:

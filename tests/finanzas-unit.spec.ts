@@ -2978,6 +2978,8 @@ test('ARQ (ex DolarApp): enriquecimiento dual USDT/USDC, redes USDC verificadas 
     nowMs,
   });
   expect(usdcFees.dolarapp?.POLYGON?.depositEnabled).toBe(true);
+  expect(usdcFees.dolarapp?.POLYGON?.depositFee).toBe(0);
+  expect(usdcFees.dolarapp?.ETHEREUM?.depositFee).toBe(3);
   expect(usdcFees.dolarapp?.POLYGON?.withdrawEnabled).toBe(false);
   expect(usdcFees.dolarapp?.POLYGON?.verified).toBe(true);
   expect(usdcFees.fiwind?.POLYGON?.withdraw).toBe(0.5);
@@ -2990,6 +2992,8 @@ test('ARQ (ex DolarApp): enriquecimiento dual USDT/USDC, redes USDC verificadas 
     criptoya: parseCriptoYaUsdtFees({
       decrypto: {
         USDT: {
+          ETHEREUM: { withdraw: 0.04, time: activeLagFeeTime },
+          TRON: { withdraw: 4.08, time: activeLagFeeTime },
           BSC: { withdraw: 0, time: activeLagFeeTime },
         },
       },
@@ -3012,7 +3016,38 @@ test('ARQ (ex DolarApp): enriquecimiento dual USDT/USDC, redes USDC verificadas 
   expect(usdtFees.ripioexchange?.BSC?.verified).toBe(false);
   expect(usdtFees.fiwind?.POLYGON?.verified).toBe(true);
   expect(usdtFees.dolarapp?.POLYGON?.depositEnabled).toBe(true);
+  expect(usdtFees.dolarapp?.POLYGON?.depositFee).toBe(0);
   expect(usdtFees.dolarapp?.TRON?.depositEnabled).toBe(true);
+  expect(usdtFees.dolarapp?.TRON?.depositFee).toBe(3);
+  expect(usdtFees.dolarapp?.ETHEREUM?.depositFee).toBe(3);
+
+  // Caso real Decrypto -> ARQ: suma retiro origen + depósito destino en Ethereum (0.04 + 3) y Tron (4.08 + 3)
+  const decryptoToArqEth = evaluateSingleArbitrageRoute({
+    bank: makeBank({ slug: 'balanz', name: 'Balanz', ask: 1640 }),
+    buyUsdt: makeCrypto({
+      slug: 'decrypto',
+      name: 'Decrypto',
+      totalAsk: 1.0567,
+      usdDepositMethod: 'cbu_ar',
+    }),
+    sellUsdt: makeCrypto({
+      slug: 'dolarapp',
+      name: 'ARQ (DolarApp)',
+      totalBid: 1755.2,
+      arsWithdrawMethod: 'cvu_cbu',
+    }),
+    usdtFees,
+    capitalArs: 1_000_000,
+  });
+  expect(decryptoToArqEth.transferNetwork).toBe('ETHEREUM');
+  expect(decryptoToArqEth.withdrawFeeUsdt).toBe(0.04);
+  expect(decryptoToArqEth.depositFeeUsdt).toBe(3);
+  expect(decryptoToArqEth.totalTransferFeeUsdt).toBe(3.04);
+  expect(decryptoToArqEth.isOperable).toBe(true);
+  const tronOpt = decryptoToArqEth.availableNetworks.find(
+    (n) => n.network === 'TRON',
+  );
+  expect(tronOpt?.totalFeeUsdt).toBe(7.08);
 
   // 3. applyArqDualStablecoinEnrichment elige ComparaDólar `arq` más fresco y lo espeja en USDT/ARS
   const staleCyDolarapp = makeCrypto({

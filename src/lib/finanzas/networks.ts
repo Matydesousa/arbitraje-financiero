@@ -251,10 +251,13 @@ const TON_MEMO_ES =
 const TON_MEMO_EN =
   'TON custodial transfers require a MEMO/comment; verify it in the deposit screen before sending.';
 
-function depositOnlyDocEntry(requiresMemo = false): VerifiedPlatformDocEntry {
+function depositOnlyDocEntry(
+  requiresMemo = false,
+  depositFee = 0,
+): VerifiedPlatformDocEntry {
   return {
     withdraw: null,
-    depositFee: 0,
+    depositFee,
     withdrawEnabled: false,
     depositEnabled: true,
     requiresMemo,
@@ -274,14 +277,14 @@ function twoWayDocEntry(withdraw: number): VerifiedPlatformDocEntry {
 }
 
 const ARQ_USDT_NETWORKS: Record<string, VerifiedPlatformDocEntry> = {
-  POLYGON: depositOnlyDocEntry(),
-  TRON: depositOnlyDocEntry(),
-  ETHEREUM: depositOnlyDocEntry(),
+  POLYGON: depositOnlyDocEntry(false, 0),
+  TRON: depositOnlyDocEntry(false, 3),
+  ETHEREUM: depositOnlyDocEntry(false, 3),
 };
 
 const ARQ_USDC_NETWORKS: Record<string, VerifiedPlatformDocEntry> = {
-  POLYGON: depositOnlyDocEntry(),
-  ETHEREUM: depositOnlyDocEntry(),
+  POLYGON: depositOnlyDocEntry(false, 0),
+  ETHEREUM: depositOnlyDocEntry(false, 3),
 };
 
 /**
