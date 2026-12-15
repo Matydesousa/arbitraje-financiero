@@ -106,8 +106,8 @@ function createMockEntities(): EntitiesCatalogSnapshot {
         },
         commissionsEs: 'Spread en app; CBU gratuito.',
         commissionsEn: 'Spread in app; free CBU.',
-        hoursLabel: '24/7',
-        is24x7: true,
+        hoursLabel: '06:00–00:00 ART',
+        is24x7: false,
         conditionsEs: 'Solo para clientes Ultra.',
         conditionsEn: 'Ultra tier only.',
         verificationEs: 'DNI y biometría.',
@@ -838,8 +838,9 @@ test('secciones Entidades e Histórico, filtros, gráficos SVG, ES/EN y responsi
   // Verificar orden visual: Mini nota ARCA -> Catálogo -> Top 10/15 en el medio -> Normativa ARCA/BCRA al fondo
   const arcaMiniNote = page.locator('#fin-arca-mini-note');
   await expect(arcaMiniNote).toBeVisible();
-  await expect(arcaMiniNote).toContainText('20 M diarios');
-  await expect(arcaMiniNote).toContainText('50 M mensuales');
+  await expect(arcaMiniNote).toContainText('sin tope diario');
+  await expect(arcaMiniNote).toContainText('$ 50 M');
+  await expect(arcaMiniNote).not.toContainText('20 M diarios');
   await expect(arcaMiniNote.locator('a.fin-arca-mini-link')).toHaveAttribute(
     'href',
     '#fin-normative-section',
@@ -938,7 +939,7 @@ test('secciones Entidades e Histórico, filtros, gráficos SVG, ES/EN y responsi
   await expect(brubankSummary).toContainText('$ 50 M (ARCA)');
   await expect(brubankSummary).toContainText('Anual:');
   await expect(brubankSummary).toContainText('US$ 100.000 (base)');
-  await expect(brubankSummary).toContainText('24/7');
+  await expect(brubankSummary).toContainText('06:00–00:00 ART');
 
   // Desplegar: orden limpio ARCA -> Límites completos (sin vacíos not_published) -> Información general
   await brubankSummary.click();
@@ -1000,10 +1001,12 @@ test('secciones Entidades e Histórico, filtros, gráficos SVG, ES/EN y responsi
   const guideBox = page.locator('#fin-practical-guide');
   await expect(guideBox).toBeVisible();
   await expect(guideBox).toContainText(
-    'Recomendaciones prácticas de referencia',
+    'Claves operativas verificadas (ARCA / BCRA)',
   );
-  await expect(guideBox).toContainText('< $ 35–40 M ARS / mes');
-  await expect(guideBox).toContainText('< $ 15–20 M ARS / día');
+  await expect(guideBox).toContainText('$ 50 M bancos/PSP · $ 100 M ALyC');
+  await expect(guideBox).toContainText(
+    'Sin tope diario ARCA · 15.000 UVAs BCRA',
+  );
   await expect(guideBox).toContainText('No reemplaza asesoría contable');
 
   // Filtrar en Entidades por búsqueda y tipo
@@ -1035,11 +1038,9 @@ test('secciones Entidades e Histórico, filtros, gráficos SVG, ES/EN y responsi
     page.getByRole('heading', { name: 'Top hottest market entities' }),
   ).toBeVisible();
   await expect(page.locator('#fin-arca-mini-note')).toContainText(
-    'ARS 20M daily',
+    'no daily cap',
   );
-  await expect(page.locator('#fin-arca-mini-note')).toContainText(
-    'ARS 50M monthly',
-  );
+  await expect(page.locator('#fin-arca-mini-note')).toContainText('ARS 50M');
   await expect(page.locator('#fin-jump-hot-btn')).toContainText(
     'Jump to Top entities',
   );
@@ -1060,7 +1061,7 @@ test('secciones Entidades e Histórico, filtros, gráficos SVG, ES/EN y responsi
     ),
   ).toContainText('ARS 50M (ARCA)');
   await expect(page.locator('#fin-practical-guide')).toContainText(
-    'Practical operating guidelines',
+    'Verified operating rules (ARCA / BCRA)',
   );
 
   // Volver a español para continuar con el flujo de Histórico

@@ -18,7 +18,7 @@ const ENTITIES_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
 const ENTITIES_STALE_MAX_MS = 72 * 60 * 60 * 1000;
 const MANUAL_REFRESH_COOLDOWN_MS = 30_000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
-const EDGE_CACHE_URL = 'https://internal.cache/finanzas/entities-catalog-v7';
+const EDGE_CACHE_URL = 'https://internal.cache/finanzas/entities-catalog-v8';
 
 interface CachedEntitiesEntry {
   snapshot: EntitiesCatalogSnapshot;
@@ -248,6 +248,7 @@ export async function getEntitiesCatalog(
     ethProvRes,
     cyUsdRes,
     cyArsRes,
+    cyUsdcArsRes,
     cyFeesRes,
     uvaRes,
     binanceRes,
@@ -262,6 +263,7 @@ export async function getEntitiesCatalog(
     fetchJson('https://api.comparadolar.ar/eth/providers'),
     fetchJson('https://criptoya.com/api/USDT/USD/1000'),
     fetchJson('https://criptoya.com/api/USDT/ARS/1000'),
+    fetchJson('https://criptoya.com/api/USDC/ARS/1000'),
     fetchJson('https://criptoya.com/api/fees'),
     fetchJson('https://api.argentinadatos.com/v1/finanzas/indices/uva'),
     fetchJson(
@@ -331,13 +333,22 @@ export async function getEntitiesCatalog(
       ethProvRes.status === 'fulfilled' ? parseSlugArray(ethProvRes.value) : [],
     criptoyaUsdSlugs:
       cyUsdRes.status === 'fulfilled' ? parseCriptoYaSlugs(cyUsdRes.value) : [],
-    criptoyaArsSlugs:
-      cyArsRes.status === 'fulfilled' ? parseCriptoYaSlugs(cyArsRes.value) : [],
+    criptoyaArsSlugs: Array.from(
+      new Set([
+        ...(cyArsRes.status === 'fulfilled'
+          ? parseCriptoYaSlugs(cyArsRes.value)
+          : []),
+        ...(cyUsdcArsRes.status === 'fulfilled'
+          ? parseCriptoYaSlugs(cyUsdcArsRes.value)
+          : []),
+      ]),
+    ),
     usdtFees:
       cyFeesRes.status === 'fulfilled'
         ? mergeUsdtFeesSources({
             criptoya: parseCriptoYaUsdtFees(cyFeesRes.value),
             includeVerifiedDocs: true,
+            nowMs,
           })
         : {},
     uvaValue: uva.value,

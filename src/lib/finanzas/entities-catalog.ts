@@ -16,7 +16,9 @@ import type {
   UsdtFeesMap,
 } from './types';
 
-const ALYC_IDS = new Set(['balanz', 'plus', 'tiendadolar']);
+const ALYC_IDS = new Set(['balanz']);
+
+const BCRA_FX_OPERATOR_IDS = new Set(['plus', 'tiendadolar']);
 
 const PSAV_LOCAL_IDS = new Set([
   'fiwind',
@@ -39,6 +41,7 @@ const PSAV_LOCAL_IDS = new Set([
 ]);
 
 const LOCAL_RAIL_IDS = new Set([
+  'dolarapp',
   'astropay',
   'takenos',
   'wallbit',
@@ -78,7 +81,10 @@ export function buildArcaReporting(
 ): ArcaReportingInfo {
   const id = entityId.toLowerCase();
 
-  if (ALYC_IDS.has(id) || kind === 'broker') {
+  if (
+    ALYC_IDS.has(id) ||
+    (kind === 'broker' && !BCRA_FX_OPERATOR_IDS.has(id))
+  ) {
     return {
       scope: 'alyc_100m',
       monthlyThresholdArs: 100_000_000,
@@ -105,9 +111,9 @@ export function buildArcaReporting(
       dailyShortEs: 'Sin tope diario',
       dailyShortEn: 'No daily cap',
       detailEs:
-        'PSAV con operatoria local (CNV RG 994/2024 · RG 1172/2026): referencia ARCA desde $ 50 M/mes en ingresos, egresos o saldo (PH; $ 30 M/mes PJ), sin tope diario. No exime Ganancias ni pedidos UIF por montos menores.',
+        'PSAV con operatoria local (CNV RG 1172/2026, ex RG 994/2024): referencia ARCA desde $ 50 M/mes en ingresos, egresos o saldo (PH; $ 30 M/mes PJ), sin tope diario. No exime Ganancias ni pedidos UIF por montos menores.',
       detailEn:
-        'Local crypto/PSAV platform (CNV RG 994/2024 · RG 1172/2026): ARCA threshold from ARS 50M/mo across inflows, outflows, or balance (Ind.; ARS 30M PJ), with no daily cap or tax exemption.',
+        'Local crypto/PSAV platform (CNV RG 1172/2026, formerly RG 994/2024): ARCA threshold from ARS 50M/mo across inflows, outflows, or balance (Ind.; ARS 30M PJ), with no daily cap or tax exemption.',
     };
   }
 
@@ -481,6 +487,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'DNI argentino, validación biométrica en app BNA+ y CUIL/CUIT.',
     verificationEn:
       'Argentine ID, biometric verification in BNA+ app, and tax ID.',
+    is24x7: false,
+    hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['banco-nacion'],
   },
   {
@@ -501,6 +509,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'Active USD account in Banca Internet Provincia (BIP).',
     verificationEs: 'Identidad bancaria verificada y token de seguridad BIP.',
     verificationEn: 'Verified bank identity and BIP security token.',
+    is24x7: false,
+    hoursLabel: '08:00–20:00 ART (L–D)',
     comparadolarSlugs: ['banco-provincia'],
   },
   {
@@ -523,6 +533,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'Alta bancaria presencial o digital con DNI y declaración de ingresos.',
     verificationEn:
       'In-branch or digital onboarding with ID and income declaration.',
+    is24x7: false,
+    hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['icbc'],
   },
   {
@@ -540,14 +552,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     commissionsEn:
       'Spread built into in-app FX quote; CBU transfers free. Preferential spread on Brubank Ultra tier.',
     conditionsEs:
-      'Operación 24/7 en app; ComparaDólar publica la cotización Ultra.',
-    conditionsEn: '24/7 in-app FX; ComparaDólar tracks the Ultra tier rate.',
+      'Dólar oficial habilitado 06:00–00:00 ART (cerrado 00:00–06:00 ART); ComparaDólar publica la cotización Plan Ultra.',
+    conditionsEn:
+      'Official USD enabled 06:00–00:00 ART (closed 00:00–06:00 ART); ComparaDólar tracks the Ultra tier rate.',
     verificationEs:
       'DNI argentino vigente, selfie biométrica y validación fiscal.',
     verificationEn: 'Valid Argentine ID, biometric selfie, and tax validation.',
     comparadolarSlugs: ['brubank-ultra'],
-    is24x7: true,
-    hoursLabel: '24/7',
+    is24x7: false,
+    hoursLabel: '06:00–00:00 ART',
     customLimits: (uvaValue) => ({
       daily: documentedField(
         `Piso mínimo BCRA: 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día en ARS y US$ 12.500/día en USD. Entre cuentas propias (mismo DNI) no rige límite de monto; en cuentas USD nuevas rige espera inicial de 48 h hábiles para transferir saliente. Ampliable vía chat de soporte en app.`,
@@ -574,16 +587,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD'],
     operations: ['usd_oficial', 'usd_mep_ccl', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Spread en dólar oficial 24/7; en dólar MEP rigen derechos de mercado/ALyC informados al confirmar.',
+      'Spread en dólar oficial; en dólar MEP rigen derechos de mercado/ALyC informados al confirmar.',
     commissionsEn:
-      'Spread in 24/7 official USD; MEP USD includes market/broker fees shown at confirmation.',
+      'Spread in official USD; MEP USD includes market/broker fees shown at confirmation.',
     conditionsEs:
-      'Caja de ahorro en USD vía Uilo (banco del grupo); MEP con cuenta comitente.',
+      'Caja de ahorro en USD vía Uilo (banco del grupo); mantenimiento nocturno diario 02:00–04:00 ART; no realiza transferencias USD al exterior.',
     conditionsEn:
-      'USD savings account via Uilo bank; MEP requires brokerage activation.',
+      'USD savings account via Uilo bank; daily maintenance window 02:00–04:00 ART; international USD wires not supported.',
     verificationEs: 'DNI argentino, biometría facial y declaración de licitud.',
     verificationEn:
       'Argentine ID, facial biometrics, and compliance declaration.',
+    is24x7: false,
+    hoursLabel: '24/7 (mant. 02:00–04:00 ART)',
     comparadolarSlugs: ['uala', 'uala-mep'],
     customLimits: (uvaValue) => ({
       daily: documentedField(
@@ -615,6 +630,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'Integrated with Cocos Capital for official USD and brokerage operations.',
     verificationEs: 'DNI, validación biométrica y perfil de inversor.',
     verificationEn: 'ID, biometric verification, and investor profile.',
+    is24x7: false,
+    hoursLabel: '24/7 (no verif. nocturno)',
     comparadolarSlugs: ['cocos-bank', 'cocos'],
   },
   {
@@ -635,6 +652,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'Enabled USD account and Ciudad credentials.',
     verificationEs: 'Alta presencial o digital con DNI.',
     verificationEn: 'In-branch or digital KYC with ID.',
+    is24x7: false,
+    hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['banco-ciudad'],
   },
   {
@@ -654,6 +673,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'Active USD savings account.',
     verificationEs: 'DNI y alta bancaria verificada.',
     verificationEn: 'ID and verified bank onboarding.',
+    is24x7: false,
+    hoursLabel: '06:00–21:00 ART',
     comparadolarSlugs: ['banco-hipotecario'],
   },
   {
@@ -693,6 +714,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'BCRA-regulated digital bank; FX hours 10:00–15:00 ART.',
     verificationEs: 'DNI argentino vigente y selfie biométrica.',
     verificationEn: 'Valid Argentine ID and biometric selfie.',
+    is24x7: false,
+    hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['banco-del-sol'],
   },
   {
@@ -765,6 +788,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'FX hours 10:00–16:00 ART.',
     verificationEs: 'Alta bancaria presencial/digital.',
     verificationEn: 'Bank KYC verification.',
+    is24x7: false,
+    hoursLabel: '10:00–16:00 ART',
     comparadolarSlugs: ['banco-masventas'],
   },
   {
@@ -808,6 +833,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'DNI, selfie, test del inversor y declaración de origen de fondos.',
     verificationEn:
       'ID, selfie, investor profile, and source-of-funds declaration.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART',
     comparadolarSlugs: ['balanz'],
     customLimits: (uvaValue) => ({
       daily: documentedField(
@@ -847,10 +874,14 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     ],
     commissionsEs: 'Spread incluido en cotización oficial, MEP y cripto.',
     commissionsEn: 'Spread included in official, MEP, and crypto quotes.',
-    conditionsEs: 'Transferencias desde cuentas bancarias propias.',
-    conditionsEn: 'Transfers from verified same-owner bank accounts.',
+    conditionsEs:
+      'Cambio oficial vía Global Fintech S.A. (Agencia de Cambio BCRA N° 20.021) e inversiones vía IT Inversiones S.A. (Agente Productor CNV N° 1444); transferencias desde cuentas bancarias propias en días hábiles.',
+    conditionsEn:
+      'Official FX via Global Fintech S.A. (BCRA FX Agency #20,021) and brokerage via IT Inversiones S.A. (CNV AP #1444); business-day same-owner bank transfers.',
     verificationEs: 'DNI y verificación KYC digital.',
     verificationEn: 'ID and digital KYC verification.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART (hábiles)',
     comparadolarSlugs: [
       'plus',
       'plus-crypto',
@@ -896,6 +927,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'BCRA-regulated financial entity offering USD savings accounts.',
     verificationEs: 'DNI argentino y selfie biométrica.',
     verificationEn: 'Argentine ID and biometric selfie.',
+    is24x7: true,
+    hoursLabel: '24/7',
     comparadolarSlugs: ['reba'],
   },
   {
@@ -910,10 +943,14 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     operations: ['usd_oficial', 'deposit_withdraw', 'transfers'],
     commissionsEs: 'Spread cambiario incluido en cotización publicada.',
     commissionsEn: 'FX spread included in published quote.',
-    conditionsEs: 'Cuentas bancarias en ARS y USD a nombre del mismo titular.',
-    conditionsEn: 'Same-owner ARS and USD bank accounts required.',
+    conditionsEs:
+      'Operador de cambio BCRA (Bytelime SAS); cuentas bancarias en ARS y USD a nombre del mismo titular.',
+    conditionsEn:
+      'BCRA-registered FX operator (Bytelime SAS); same-owner ARS and USD bank accounts required.',
     verificationEs: 'DNI, validación biométrica y origen de fondos.',
     verificationEn: 'ID, biometric KYC, and source-of-funds verification.',
+    is24x7: false,
+    hoursLabel: '07:00–17:00 ART',
     comparadolarSlugs: ['tiendadolar'],
   },
   {
@@ -979,9 +1016,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'p2p', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Comisión de compra/venta cripto incluida en totalAsk/totalBid (~0,5%–1%); retiro on-chain según red.',
+      'Compra/venta cripto 0,5%; swap 0,3%; depósitos/retiros ARS y envíos por $lemontag $ 0; retiro cripto según red y comisión de servicio.',
     commissionsEn:
-      'Crypto swap fee included in totalAsk/totalBid (~0.5%–1%); on-chain withdrawal per network.',
+      'Crypto buy/sell 0.5%; swap 0.3%; ARS deposits/withdrawals & $lemontag transfers free; on-chain withdrawal per network & service fee.',
     conditionsEs:
       'Cuenta CVU local, transferencias internas por $lemontag sin costo y mercado P2P.',
     conditionsEn:
@@ -1068,9 +1105,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Ripio Trade aplica comisión maker/taker (~0,5% incluida en totalAsk/totalBid); retiros cripto por red.',
+      'Compra/venta cripto 0,5% (mín. $ 1.000, hasta 50 tx/día); depósitos con tarjeta 4%; retiros CBU/CVU hasta 50/día; Ripio Tag $ 0.',
     commissionsEn:
-      'Ripio Trade charges maker/taker fee (~0.5% included in totalAsk/totalBid); network crypto fees.',
+      'Crypto buy/sell 0.5% (min ARS 1,000, up to 50 tx/day); card top-ups 4%; up to 50 daily CBU/CVU withdrawals; Ripio Tag free.',
     conditionsEs:
       'PSAV registrado ante CNV; saldo unificado en ecosistema Ripio.',
     conditionsEn: 'CNV-registered VASP; shared Ripio ecosystem balances.',
@@ -1106,16 +1143,16 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     id: 'letsbit',
     name: "Let'sBit (LB Finanzas)",
     kind: 'exchange',
-    officialUrl: 'https://letsbit.io/',
+    officialUrl: 'https://lbfinanzas.com/',
     sourceName: "Let'sBit / LB Finanzas · Ayuda y Tarifas",
-    sourceUrl: 'https://letsbit.io/',
+    sourceUrl: 'https://lbfinanzas.com/',
     sourceType: 'official_docs',
     currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Cotizaciones finales reflejadas en totalAsk/totalBid; retiro USDT según red.',
+      '0% mantenimiento y sin comisión propia en depósitos/retiros cripto (solo fee de red); spread incluido en cotización.',
     commissionsEn:
-      'Final quotes reflected in totalAsk/totalBid; USDT withdrawals per network.',
+      '0% maintenance fee and zero platform fee on crypto deposits/withdrawals (network fee only); spread built into quote.',
     conditionsEs: 'CVU/CBU local en ARS y USD, disponible 24/7.',
     conditionsEn: 'Local ARS/USD CVU/CBU rails, available 24/7.',
     verificationEs:
@@ -1151,9 +1188,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Comisión operativa (~0,5%–1%) reflejada en totalAsk/totalBid; retiro on-chain por red.',
+      'Compra/venta fiat-cripto 1% (promociones puntuales al 0,5%); cripto-cripto 0,5%; depósitos ARS $ 0; retiro cripto por red.',
     commissionsEn:
-      'Trading fee (~0.5%–1%) reflected in totalAsk/totalBid; network withdrawal fee.',
+      'Fiat-crypto trading 1% (promos at 0.5%); crypto-crypto 0.5%; ARS deposits $ 0; on-chain withdrawal per network.',
     conditionsEs: 'Soporta fondeo y retiro en ARS y USD locales.',
     conditionsEn: 'Supports local ARS and USD funding/withdrawals.',
     verificationEs: 'DNI, selfie y declaración de licitud de fondos.',
@@ -1295,9 +1332,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'p2p', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Spot ~0,1% maker/taker (reflejado en totalAsk/totalBid); P2P 0% taker; retiros on-chain según red en CriptoYa.',
+      'Spot VIP 0: 0,1% maker/taker (reflejado en totalAsk/totalBid); P2P 0% taker general (sujeto a tarifas locales por mercado); retiro on-chain por red.',
     commissionsEn:
-      'Spot ~0.1% maker/taker (in totalAsk/totalBid); P2P 0% taker; on-chain withdrawal fees from CriptoYa.',
+      'Spot VIP 0: 0.1% maker/taker (in totalAsk/totalBid); general 0% P2P taker (local market fees may apply); on-chain withdrawal fees.',
     conditionsEs:
       'Spot USDT/ARS directo y mercado P2P con saldo unificado; sin depósito directo por CBU USD local.',
     conditionsEn:
@@ -1309,15 +1346,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['binance', 'binancep2p'],
     customLimits: {
       daily: documentedField(
-        'Retiro cripto base KYC verificado (Nivel 1 / Regular): hasta 50 BTC equivalentes cada 24 h; ampliable con nivel Verified Plus y VIP.',
-        'Base KYC-verified (Level 1 / Regular) crypto withdrawal: up to 50 BTC equivalent per 24h; expandable with Verified Plus & VIP tiers.',
+        'Retiro cripto KYC verificado: hasta 100 BTC/24 h según nivel de cuenta y región (consultar cupo exacto en Retiros); spot USDT/ARS vía API.',
+        'KYC-verified crypto withdrawal: up to 100 BTC/24h depending on account tier and region (check exact cap in Withdrawals); USDT/ARS spot via API.',
         'docs',
-        '50 BTC/día (base KYC)',
-        '50 BTC/day (KYC base)',
+        'Hasta 100 BTC/24h (KYC)',
+        'Up to 100 BTC/24h (KYC)',
       ),
       monthly: documentedField(
-        'Sin tope mensual fijo publicado en spot/retiro cripto (opera por cupo diario de 50 BTC; P2P y canales fiat locales según KYC).',
-        'No fixed monthly cap published for spot/crypto withdrawals (governed by 50 BTC daily cap; P2P/local fiat per KYC).',
+        'Sin tope mensual fijo publicado en spot/retiro cripto (opera por cupo móvil de 24 h; P2P y canales fiat locales según KYC).',
+        'No fixed monthly cap published for spot/crypto withdrawals (governed by 24h cap; P2P/local fiat per KYC).',
         'docs',
         'Ilimitado (cupo diario)',
         'Unlimited (daily cap)',
@@ -1371,9 +1408,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'p2p', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Spot ~0,1% maker/taker; P2P 0% taker; retiros on-chain por red.',
+      'Spot 0,1% maker/taker (VIP 0); P2P 0% taker; retiros on-chain por red.',
     commissionsEn:
-      'Spot ~0.1% maker/taker; P2P 0% taker; on-chain withdrawal fees per network.',
+      'Spot 0.1% maker/taker (VIP 0); P2P 0% taker; on-chain withdrawal fees per network.',
     conditionsEs: 'Mercado P2P en ARS/USD y spot internacional.',
     conditionsEn: 'ARS/USD P2P marketplace and international spot books.',
     verificationEs: 'KYC nivel 1 obligatorio para operar P2P y retiros.',
@@ -1477,9 +1514,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'BTC'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Bitso Alpha maker/taker escalonado (~0,5%–0,65%); retiros ARS por CVU/CBU.',
+      'App instantánea con spread incluido en cotización; Bitso Alpha maker/taker escalonado por volumen 30d; depósitos y retiros ARS $ 0.',
     commissionsEn:
-      'Bitso Alpha tiered maker/taker (~0.5%–0.65%); ARS withdrawals via CVU/CBU.',
+      'Instant app with spread built into quote; Bitso Alpha tiered maker/taker per 30d volume; ARS deposits & withdrawals free.',
     conditionsEs: 'Libro de órdenes USDT/ARS activo en Bitso Alpha.',
     conditionsEn: 'Active USDT/ARS order book on Bitso Alpha.',
     verificationEs: 'DNI argentino, biometría y límites escalonados por nivel.',
@@ -1487,8 +1524,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['bitso', 'bitsoalpha'],
     customLimits: {
       daily: documentedField(
-        'Depósitos CVU suelen acreditar de inmediato y se imputan dentro del cupo mensual escalonado por nivel KYC (Nivel 1 → Nivel 2 ampliable en ~72 h hábiles).',
-        'CVU deposits usually settle immediately within your tiered monthly KYC pool (Level 1 → Level 2 upgrade in ~72 business hours).',
+        'Depósitos CVU se imputan dentro del cupo mensual escalonado por nivel KYC (ampliable a Nivel 2 con domicilio e ingresos).',
+        'CVU deposits draw from your tiered monthly KYC allowance (upgradable to Level 2 with proof of address & income).',
         'docs',
         'Escalonado KYC (N1→N2)',
         'Tiered KYC (L1→L2)',
@@ -1547,12 +1584,53 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     },
   },
   {
+    id: 'dolarapp',
+    name: 'ARQ (DolarApp)',
+    kind: 'wallet',
+    officialUrl: 'https://arqfinance.com/',
+    sourceName: 'ARQ / DolarApp · Centro de Ayuda Oficial',
+    sourceUrl: 'https://help.dolarapp.com/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD', 'USDC', 'USDT'],
+    operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
+    commissionsEs:
+      'Depósitos y retiros ARS locales $ 0; recepción USD en cuenta EE. UU. tarifa fija 3 USDC; conversión USDC/ARS con tipo de cambio implícito en app; retiros ATM 1% (salvo plan bonificado).',
+    commissionsEn:
+      'Local ARS deposits & withdrawals $ 0; US account USD wire reception 3 USDC flat fee; USDC/ARS conversion via in-app FX quote; ATM withdrawals 1% (unless waived by plan).',
+    conditionsEs:
+      'Billetera de dólares digitales (USDC) con riel local ARS en Argentina (Garpa S.A. / ARQ) y cuenta receptora USD en EE. UU.',
+    conditionsEn:
+      'Digital dollar (USDC) wallet with local ARS rails in Argentina (Garpa S.A. / ARQ) and US USD receiving account.',
+    verificationEs:
+      'DNI/documento oficial, selfie biométrica y respaldo de origen de fondos para ampliar límites.',
+    verificationEn:
+      'Government ID, biometric selfie, and source-of-funds proof to raise limits.',
+    is24x7: true,
+    hoursLabel: '24/7',
+    comparadolarSlugs: ['arq', 'dolarapp'],
+    criptoyaSlugs: ['dolarapp'],
+    customLimits: {
+      daily: personalizedField(
+        'Límites escalonados según nivel KYC y respaldo de ingresos en la app (Perfil > Límites).',
+        'Tiered limits per KYC verification and income proof inside the app (Profile > Limits).',
+        'Según nivel KYC',
+        'Per KYC tier',
+      ),
+      monthly: personalizedField(
+        'Límites escalonados según nivel KYC y respaldo de ingresos en la app (Perfil > Límites).',
+        'Tiered limits per KYC verification and income proof inside the app (Profile > Limits).',
+        'Según nivel KYC',
+        'Per KYC tier',
+      ),
+    },
+  },
+  {
     id: 'astropay',
     name: 'AstroPay',
     kind: 'wallet',
     officialUrl: 'https://www.astropay.com/',
     sourceName: 'AstroPay Support · Fees & Limits',
-    sourceUrl: 'https://www.astropay.com/',
+    sourceUrl: 'https://support.astropay.com/',
     sourceType: 'official_docs',
     currencies: ['ARS', 'USD', 'USDT'],
     operations: [
@@ -1565,25 +1643,26 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'Spread incluido en cotización (CCL / cripto); retiro ARS local según medios habilitados.',
     commissionsEn:
       'Spread included in quote (CCL / crypto); local ARS withdrawal per enabled rails.',
-    conditionsEs: 'Billetera global con operatoria ARS, USD CCL y cripto.',
-    conditionsEn: 'Global wallet supporting ARS, CCL USD, and crypto.',
+    conditionsEs:
+      'Billetera global con operatoria ARS, USD y cripto; no permite transferir USD directo a CBU local (requiere conversión previa a ARS).',
+    conditionsEn:
+      'Global wallet supporting ARS, USD, and crypto; direct USD transfers to Argentine CBU accounts are not supported (requires conversion to ARS).',
     verificationEs: 'Verificación de identidad y teléfono + límites por nivel.',
     verificationEn: 'Identity and phone verification with tiered limits.',
     comparadolarSlugs: ['astropay'],
     criptoyaSlugs: ['astropay'],
     customLimits: {
       daily: personalizedField(
-        'Opera dentro del cupo mensual estándar según nivel KYC y pasarela local; ampliable completando verificación VIP y origen de fondos.',
-        'Operates within standard monthly cap per KYC tier and local rail; expandable via VIP verification and source-of-funds.',
-        'Cupo mes (s/KYC)',
-        'Month pool (KYC)',
+        'Límites dinámicos según nivel KYC y controles UIF locales; consultar topes vigentes en la app o soporte.',
+        'Dynamic limits per KYC tier and local AML controls; check active caps in app or support.',
+        'Según nivel KYC',
+        'Per KYC tier',
       ),
-      monthly: documentedField(
-        'Referencia estándar local en torno a ~$ 20.000.000 ARS/mes para cuentas verificadas estándar (sujeto a condiciones vigentes; ampliable a niveles VIP con respaldo).',
-        'Local standard reference around ~ARS 20,000,000/month for verified accounts (subject to current terms; expandable to VIP tiers).',
-        'docs',
-        '~$ 20 M ARS (ref. base)',
-        '~ARS 20M (base ref.)',
+      monthly: personalizedField(
+        'Límites dinámicos según nivel KYC y controles UIF locales; consultar topes vigentes en la app o soporte.',
+        'Dynamic limits per KYC tier and local AML controls; check active caps in app or support.',
+        'Según nivel KYC',
+        'Per KYC tier',
       ),
     },
   },
@@ -1654,18 +1733,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['wallbit'],
     customLimits: {
       daily: documentedField(
-        'Base estándar en envíos/retiros locales o a terceros: US$ 3.000/día; planes Pro/Max y perfiles con ingresos verificados amplían a >US$ 50.000/día.',
-        'Standard baseline for local/third-party transfers: US$ 3,000/day; expandable via Pro/Max plans and verified income (>US$ 50k/day).',
+        'Retiro moneda local o pagos QR: hasta US$ 3.000/día · depósito moneda local: hasta US$ 6.000/día (ampliable solicitando extensión con verificación avanzada y documentación).',
+        'Local currency withdrawal or QR payments: up to US$ 3,000/day · local currency deposit: up to US$ 6,000/day (expandable via advanced KYC & income docs).',
         'docs',
-        'US$ 3.000 (base)',
-        'US$ 3,000 (base)',
+        'US$ 3.000 ret. / 6k dep.',
+        'US$ 3k out / 6k in',
       ),
       monthly: documentedField(
-        'Base estándar en retiros locales/terceros: US$ 6.000/mes; retiros cripto y SWIFT ampliables según plan (Classic, Pro, Max) y facturas verificadas.',
-        'Standard baseline for local/third-party transfers: US$ 6,000/month; expandable by plan tier and verified invoices.',
+        'Retiro moneda local: hasta US$ 10.000/mes · depósito moneda local: hasta US$ 6.000/mes (ampliable vía verificación avanzada y respaldo de ingresos).',
+        'Local currency withdrawal: up to US$ 10,000/month · local currency deposit: up to US$ 6,000/month (expandable with advanced verification & proof of income).',
         'docs',
-        'US$ 6.000 (base)',
-        'US$ 6,000 (base)',
+        'US$ 10.000 ret. / 6k dep.',
+        'US$ 10k out / 6k in',
       ),
     },
   },
@@ -1674,8 +1753,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     name: 'Global66',
     kind: 'wallet',
     officialUrl: 'https://www.global66.com/',
-    sourceName: 'Global66 · Tarifas y Límites',
-    sourceUrl: 'https://www.global66.com/ar',
+    sourceName: 'Global66 · Centro de Ayuda',
+    sourceUrl: 'https://ayuda.global66.com/',
     sourceType: 'official_docs',
     currencies: ['ARS', 'USD'],
     operations: ['usd_mep_ccl', 'deposit_withdraw', 'transfers'],
@@ -1684,25 +1763,30 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     commissionsEn:
       'Exchange rate and transfer fee shown prior to confirmation.',
     conditionsEs:
-      'Cuenta global multimoneda para envíos internacionales (CCL).',
-    conditionsEn: 'Global multi-currency account for cross-border transfers.',
+      'Cuenta global multimoneda para envíos internacionales (envíos > US$ 20.000 requieren documentación de origen de fondos).',
+    conditionsEn:
+      'Global multi-currency account for cross-border transfers (transfers > US$ 20,000 require source-of-funds documentation).',
     verificationEs: 'DNI/pasaporte y validación de residencia.',
     verificationEn: 'ID/passport and residence verification.',
     comparadolarSlugs: ['global66'],
     customLimits: {
+      perOperation: documentedField(
+        'Envíos internacionales: mínimo US$ 20 y máximo US$ 30.000 por transacción (envíos > US$ 20.000 requieren documentación de origen de fondos).',
+        'International transfers: min US$ 20, max US$ 30,000 per transaction (transfers > US$ 20,000 require source-of-funds docs).',
+      ),
       daily: documentedField(
-        'Referencia estándar de operaciones/envíos internacionales: US$ 5.000–7.500/día (cajero ATM US$ 1.000/día); editable y ampliable desde la app según verificación.',
-        'Standard reference for transfers/payments: US$ 5,000–7,500/day (ATM US$ 1,000/day); adjustable and expandable in app.',
+        'Global66 no fija tope diario propio; rige el máximo de US$ 30.000 por envío y el límite diario de tu banco emisor.',
+        'Global66 sets no fixed daily cap; US$ 30,000 per-tx cap and your sending bank daily limit apply.',
         'docs',
-        'US$ 5.000 (base)',
-        'US$ 5,000 (base)',
+        'Sin tope fijo (máx. 30k/op)',
+        'No fixed cap (30k/tx max)',
       ),
       monthly: documentedField(
-        'Referencia estándar: US$ 10.000–30.000/mes según país y nivel de cuenta; ampliable presentando comprobantes de ingresos.',
-        'Standard reference: US$ 10,000–30,000/month depending on country and KYC tier; expandable with income proof.',
+        'Sin límite mensual fijo propio de Global66 (sujeto a tu banco emisor y validación de origen de fondos > US$ 20.000).',
+        'No fixed monthly cap from Global66 (sending bank limits and > US$ 20,000 compliance review apply).',
         'docs',
-        'US$ 10.000 (base)',
-        'US$ 10,000 (base)',
+        'Ilimitado (s/banco)',
+        'Unlimited (bank cap)',
       ),
     },
   },
@@ -1812,22 +1896,29 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     comparadolarSlugs: ['grabrfi'],
     customLimits: {
       perOperation: documentedField(
-        'Fondeo in-app con moneda local hasta US$ 1.000/op · retiro a banco local ARS hasta US$ 5.000/op.',
-        'In-app local top-up up to US$ 1,000/tx · local ARS bank withdrawal up to US$ 5,000/tx.',
+        'Recarga en moneda local hasta US$ 2.000/op · retiro a banco local ARS hasta US$ 5.000/op.',
+        'In-app local currency top-up up to US$ 2,000/tx · local ARS bank withdrawal up to US$ 5,000/tx.',
       ),
       daily: documentedField(
-        'Retiro a cuenta bancaria local (ARS CBU/CVU): hasta US$ 5.000/día · fondeo in-app desde ARS: US$ 1.000/día (tarjeta Visa US$ 2.000/día inicial → US$ 5.000/día tras 30 días).',
-        'Withdrawal to local bank (ARS): up to US$ 5,000/day · in-app ARS top-up: US$ 1,000/day (Visa card US$ 2,000/day → US$ 5,000/day after 30 days).',
+        'Retiro a moneda local: hasta US$ 5.000/día · recarga en moneda local: hasta US$ 2.000/día.',
+        'Withdrawal to local currency: up to US$ 5,000/day · local currency top-up: up to US$ 2,000/day.',
         'docs',
-        'US$ 5.000 ret. / 1k dep.',
-        'US$ 5k out / 1k in',
+        'US$ 5.000 ret. / 2k dep.',
+        'US$ 5k out / 2k in',
       ),
       monthly: documentedField(
-        'Retiro a banco local: hasta US$ 20.000/mes · fondeo in-app en moneda local: hasta US$ 15.000/mes (ampliable según perfil KYC).',
-        'Local bank withdrawal: up to US$ 20,000/month · in-app top-up: up to US$ 15,000/month (expandable by KYC profile).',
+        'Retiro a moneda local: hasta US$ 20.000/mes · recarga en moneda local: hasta US$ 15.000/mes.',
+        'Local currency withdrawal: up to US$ 20,000/month · local currency top-up: up to US$ 15,000/month.',
         'docs',
         'US$ 20.000 ret. / 15k dep.',
         'US$ 20k out / 15k in',
+      ),
+      annual: documentedField(
+        'Retiro y recarga en moneda local: hasta US$ 180.000/año.',
+        'Local currency withdrawals and top-ups: up to US$ 180,000/year.',
+        'docs',
+        'US$ 180.000 (anual)',
+        'US$ 180,000 (annual)',
       ),
     },
   },
@@ -1882,18 +1973,20 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDT', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'p2p', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Spot 0%–0,05% según nivel/par; P2P 0% taker; retiros on-chain por red.',
+      'Tarifario spot maker/taker publicado en mexc.com; P2P 0% taker; retiros on-chain por red.',
     commissionsEn:
-      'Spot 0%–0.05% per tier/pair; P2P zero taker fee; network withdrawal fees.',
+      'Published spot maker/taker fees on mexc.com; P2P zero taker fee; network withdrawal fees.',
     conditionsEs: 'Exchange internacional con mercado P2P en pesos argentinos.',
     conditionsEn: 'International spot exchange with Argentine ARS P2P rail.',
-    verificationEs: 'Primary KYC (documento oficial) y Advanced KYC.',
-    verificationEn: 'Primary KYC (government ID) and Advanced KYC.',
+    verificationEs:
+      'Primary KYC (documento oficial), Advanced KYC e Institucional.',
+    verificationEn:
+      'Primary KYC (government ID), Advanced KYC, and Institutional.',
     criptoyaSlugs: ['mexc', 'mexcp2p'],
     customLimits: {
       daily: documentedField(
-        'Retiro cripto base con Primary KYC: hasta 80 BTC equivalentes cada 24 h (ampliable con Advanced KYC / institucional).',
-        'Base crypto withdrawal with Primary KYC: up to 80 BTC equiv. per 24h (expandable via Advanced KYC).',
+        'Retiro cripto cada 24 h: Primary KYC 80 BTC · Advanced KYC 200 BTC · Institucional 400 BTC.',
+        '24h crypto withdrawal: Primary KYC 80 BTC · Advanced KYC 200 BTC · Institutional 400 BTC.',
         'docs',
         '80 BTC/día (base KYC)',
         '80 BTC/day (KYC base)',
@@ -1963,8 +2056,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['huobip2p'],
     customLimits: {
       daily: documentedField(
-        'Base KYC Nivel 1 (Basic Permissions): hasta 5 BTC equivalentes cada 24 h (se renueva a las 16:00 UTC); ampliable con niveles superiores.',
-        'Base KYC Level 1 (Basic Permissions): up to 5 BTC equiv. per 24h (resets 16:00 UTC); expandable in higher KYC tiers.',
+        'Retiro cripto cada 24 h: L1 Basic 5 BTC · L2 Primary 200 BTC · L3 Advanced hasta 3.000 BTC.',
+        '24h crypto withdrawal: L1 Basic 5 BTC · L2 Primary 200 BTC · L3 Advanced up to 3,000 BTC.',
         'docs',
         '5 BTC/día (base KYC)',
         '5 BTC/day (KYC base)',
@@ -1999,8 +2092,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['weexp2p'],
     customLimits: {
       daily: documentedField(
-        'Nivel estándar VIP 0 con KYC: desde 10.000 USDT/24 h (ampliable según VIP hasta 1.000.000+ USDT/24 h; retiros hasta 10 tx/día).',
-        'Standard KYC VIP 0 tier: from 10,000 USDT/24h (scales up to 1,000,000+ USDT/24h with VIP levels; up to 10 tx/day).',
+        'VIP 0 sin KYC: 10.000 USDT/24 h · VIP 0 con KYC completado: 1.000.000 USDT/24 h (ampliable según VIP hasta 5M+ USDT/24 h).',
+        'VIP 0 unverified: 10,000 USDT/24h · VIP 0 KYC-verified: 1,000,000 USDT/24h (scales up to 5M+ USDT/24h with VIP levels).',
         'docs',
         '10.000 USDT (→ 1M+)',
         '10k USDT (→ 1M+)',
@@ -2025,30 +2118,31 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['USD', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Kraken Pro maker 0,16%–0,25% / taker 0,26%–0,40%; retiro cripto por red.',
+      'Kraken Pro con esquema maker/taker escalonado por volumen 30d; retiro cripto según red.',
     commissionsEn:
-      'Kraken Pro 0.16%–0.25% maker / 0.26%–0.40% taker; network fees apply.',
+      'Kraken Pro tiered 30d maker/taker schedule; crypto withdrawal network fees apply.',
     conditionsEs:
       'Exchange regulado internacional (referencia USDT/USD pública); sin riel ARS.',
     conditionsEn:
       'Regulated international exchange (public USDT/USD market); no ARS rails.',
-    verificationEs: 'Niveles Starter, Intermediate y Pro.',
-    verificationEn: 'Starter, Intermediate, and Pro verification tiers.',
+    verificationEs:
+      'Cuenta verificada estándar y Personal Account with Higher Limits (Pro).',
+    verificationEn:
+      'Standard verified account and Personal Account with Higher Limits (Pro).',
     criptoyaSlugs: ['kraken'],
     customLimits: {
-      daily: documentedField(
-        'Nivel Intermediate (verificado estándar): hasta US$ 500.000/día equivalentes en retiros cripto (ampliable a límites personalizados en Pro).',
-        'Intermediate verified tier: up to US$ 500,000/day equiv. in crypto withdrawals (custom higher caps on Pro tier).',
-        'docs',
-        'US$ 500.000 (base)',
-        'US$ 500,000 (base)',
+      daily: personalizedField(
+        'Retiros cripto con límites dinámicos según historial y uso de cuenta; efectivo estándar < US$ 100.000/mes (ampliable con Personal Account with Higher Limits / Pro).',
+        'Dynamic crypto withdrawal limits scaling with account history; standard cash under US$ 100,000/month (upgradable via Higher Limits / Pro).',
+        'Dinámico (s/cuenta)',
+        'Dynamic (per account)',
       ),
       monthly: documentedField(
-        'Sin tope mensual fijo restrictivo en Intermediate para retiros cripto (opera sobre cupo móvil de 24 h).',
-        'No tight monthly cap on crypto withdrawals for Intermediate tier (24h rolling cap applies).',
+        'Retiros cripto dinámicos sin tope fijo estándar publicado; depósitos/retiros en efectivo estándar < US$ 100.000/mes (ampliable en Pro).',
+        'Dynamic crypto withdrawals without a fixed published retail cap; standard cash limits under US$ 100,000/month (higher on Pro).',
         'docs',
-        'Ilimitado',
-        'Unlimited',
+        'Dinámico (<100k fiat)',
+        'Dynamic (<100k fiat)',
       ),
     },
   },
@@ -2111,22 +2205,22 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['airtm'],
     customLimits: {
       perOperation: documentedField(
-        'P2P AR sin tope duro de plataforma (se sugieren solicitudes ~US$ 300 para mayor rapidez); Cuenta Virtual USA hasta 2.000 USDC/op.',
-        'AR P2P has no hard per-tx cap (~US$ 300 recommended for match speed); US Virtual Account up to 2,000 USDC/tx.',
+        'Tarjeta virtual prepaga/débito hasta US$ 2.000 por transacción; P2P según método de pago y nivel KYC.',
+        'Prepaid/debit virtual card up to US$ 2,000 per transaction; P2P limits vary by payment method and KYC level.',
       ),
       daily: documentedField(
-        'P2P sin tope diario fijo propio (limitado por tu banco/PSP emisor en ARS); Cuenta Virtual USA hasta 2.000 USDC por transferencia.',
-        'No fixed platform daily P2P cap (sending ARS bank/wallet limits apply); US Virtual Account 2,000 USDC/transfer.',
+        'Cuentas nuevas (primeros 90 días): retiros hasta US$ 2.500 USDC/día; luego escala progresivamente según nivel KYC.',
+        'New accounts (first 90 days): withdrawals up to US$ 2,500 USDC/day; scales progressively by KYC tier afterward.',
         'docs',
-        'Ilimitado P2P (2k USA)',
-        'Unlimited P2P (2k US)',
+        'US$ 2.500 (90d) · KYC',
+        'US$ 2.5k (90d) · KYC',
       ),
       monthly: documentedField(
-        'P2P sin tope mensual fijo en Argentina (sujeto a verificación y banco/PSP local); Cuenta Virtual USA hasta 100.000 USDC/mes.',
-        'No fixed monthly P2P cap in Argentina (local bank & KYC apply); US Virtual Account up to 100,000 USDC/month.',
+        'Cuentas nuevas (primeros 90 días): retiros hasta US$ 10.000 USDC/mes; luego escala progresivamente según nivel KYC.',
+        'New accounts (first 90 days): withdrawals up to US$ 10,000 USDC/month; scales progressively by KYC tier afterward.',
         'docs',
-        'Ilimitado P2P (100k USA)',
-        'Unlimited P2P (100k US)',
+        'US$ 10.000 (90d) · KYC',
+        'US$ 10k (90d) · KYC',
       ),
     },
   },
@@ -2153,18 +2247,17 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['xapo'],
     customLimits: {
       daily: documentedField(
-        'Tarjeta base: US$ 10.000/día (ampliable en app a US$ 50.000/día); ATM US$ 1.000–2.000/día; Bitcoin Lightning hasta US$ 5.000/24 h (máx. US$ 1.000/tx).',
-        'Default card spend: US$ 10,000/day (scalable in app to US$ 50,000/day); ATM US$ 1k–2k/day; Lightning up to US$ 5,000/24h.',
+        'Bitcoin Lightning hasta US$ 1.000 por transferencia (sin fee de procesamiento Xapo; routing máx. 15 satoshis); topes de tarjeta y transferencias bancarias según configuración en app.',
+        'Bitcoin Lightning up to US$ 1,000 per transfer (no Xapo fee; routing capped at 15 satoshis); card & wire caps per in-app settings.',
         'docs',
-        'US$ 10k tarj. · US$ 5k LN',
-        'US$ 10k card · US$ 5k LN',
+        'LN US$ 1k/tx · s/app',
+        'LN US$ 1k/tx · in-app',
       ),
-      monthly: documentedField(
-        'Sin tope mensual fijo publicado sobre transferencias bancarias/cripto dentro de los topes diarios y validación de origen de fondos.',
-        'No fixed monthly ceiling published on bank/crypto wires within daily limits and compliance review.',
-        'docs',
-        'Ilimitado (s/diario)',
-        'Unlimited (daily cap)',
+      monthly: personalizedField(
+        'Sin tope mensual fijo publicado; consultar topes de tarjeta y transferencias en la app Xapo Bank.',
+        'No fixed public monthly ceiling; check card and transfer caps inside Xapo Bank app.',
+        'Según app / perfil',
+        'Per app / profile',
       ),
     },
   },
@@ -2183,26 +2276,24 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     commissionsEn:
       'Tiered maker/taker spot fee; network withdrawal fees apply.',
     conditionsEs:
-      'Aviso: Buda suspendió depósitos, retiros y pares en pesos argentinos (ARS); solo cripto/otros países.',
+      'Aviso: Buda suspendió definitivamente depósitos, retiros y pares en pesos argentinos (ARS) desde el 12/06/2023; solo cripto/otros países.',
     conditionsEn:
-      'Notice: Buda discontinued Argentine ARS fiat pairs, deposits, and withdrawals; crypto-only for AR users.',
+      'Notice: Buda permanently discontinued Argentine ARS deposits, withdrawals, and pairs on 2023-06-12; crypto/other countries only.',
     verificationEs: 'Verificación inicial y prueba de residencia.',
     verificationEn: 'Initial KYC plus proof of residence.',
     criptoyaSlugs: ['buda'],
     customLimits: {
-      daily: documentedField(
-        'Sin soporte fiat ARS en Argentina; en cripto sin tope diario de sistema y en mercados fiat activos aplica el cupo de 30 días (base US$ 1.000 → ilimitado con residencia).',
-        'ARS fiat suspended in Argentina; crypto trading/transfers uncapped, active fiat markets draw from 30d limit (US$ 1,000 → unlimited).',
-        'docs',
-        'Hasta US$ 1k (sin ARS)',
-        'Up to US$ 1k (no ARS)',
+      daily: personalizedField(
+        'Sin soporte fiat ARS en Argentina desde el 12/06/2023; topes en cripto y otros mercados según nivel de verificación en buda.com.',
+        'ARS fiat suspended in Argentina since 2023-06-12; crypto and other markets subject to account verification tier at buda.com.',
+        'Sin ARS · s/KYC',
+        'No ARS · per KYC',
       ),
-      monthly: documentedField(
-        'Base inicial mercados fiat activos: US$ 1.000 cada 30 días (pasa a ilimitado al validar domicilio); operatoria cripto sin tope mensual y ARS inactivo en Argentina.',
-        'Active fiat markets initial tier: US$ 1,000 per 30 days (unlimited upon address proof); crypto uncapped, ARS inactive.',
-        'docs',
-        'US$ 1.000 (→ Ilimitado)',
-        'US$ 1,000 (→ Unlimited)',
+      monthly: personalizedField(
+        'Sin soporte fiat ARS en Argentina; topes en cripto y otros mercados activos según nivel KYC.',
+        'No ARS fiat support in Argentina; crypto and other active markets per KYC verification level.',
+        'Sin ARS · s/KYC',
+        'No ARS · per KYC',
       ),
     },
   },
@@ -2216,32 +2307,35 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     sourceType: 'official_docs',
     currencies: ['ARS', 'USD', 'USDT'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
-    commissionsEs: 'Tipo de cambio implícito al abonar QR locales.',
-    commissionsEn: 'Implicit FX spread applied when paying local QR merchants.',
+    commissionsEs:
+      'Sin tarifa fija aparte en pagos QR; spread de conversión incluido en la cotización all-in.',
+    commissionsEn:
+      'No separate fixed fee on QR payments; conversion spread included in the all-in quote.',
     conditionsEs:
-      'App orientada a pagar QR de Mercado Pago en Argentina desde dólares digitales.',
+      'Pagos en Argentina solo mediante códigos QR compatibles de Mercado Pago (no MODO ni Cuenta DNI).',
     conditionsEn:
-      'App designed to settle Argentine Mercado Pago QR payments from digital dollars.',
+      'Argentina QR payments support Mercado Pago-compatible codes only (not MODO or Cuenta DNI).',
     verificationEs: 'Verificación de identidad y controles AML por nivel.',
     verificationEn: 'Identity verification and tiered AML controls.',
     criptoyaSlugs: ['peanut'],
     customLimits: {
       perOperation: documentedField(
-        'Tope estricto por operación de pago QR: hasta US$ 2.000 equivalentes.',
-        'Strict per-QR payment ceiling: up to US$ 2,000 equivalent.',
+        'Pago individual QR Mercado Pago: hasta US$ 2.000 equivalentes.',
+        'Individual Mercado Pago QR payment: up to US$ 2,000 equivalent.',
       ),
       daily: documentedField(
-        'Hasta US$ 2.000 equivalentes por pago QR (límite transaccional informado; sujeto a controles AML).',
-        'Up to US$ 2,000 equivalent per QR payment (subject to AML monitoring).',
+        'Hasta US$ 2.000 por pago QR (con verificación local LATAM comparte cupo mensual combinado de US$ 2.000).',
+        'Up to US$ 2,000 per QR payment (with local LATAM verification it shares a US$ 2,000 monthly combined cap).',
         'docs',
         'US$ 2.000 / pago QR',
         'US$ 2,000 / QR pay',
       ),
-      monthly: personalizedField(
-        'Sin tope mensual fijo público (sujeto al tope de US$ 2.000 por operación y controles AML progresivos según volumen).',
-        'No fixed public monthly ceiling (US$ 2,000 per-tx cap and progressive AML checks apply).',
-        'Cupo KYC (máx. US$ 2k/op)',
-        'KYC tier (US$ 2k/tx cap)',
+      monthly: documentedField(
+        'Con verificación local LATAM: límite combinado de US$ 2.000/mes (depósitos, retiros y pagos QR); consultar nivel vigente en la app.',
+        'With local LATAM verification: US$ 2,000/month combined limit (deposits, withdrawals & QR payments); check active tier in app.',
+        'docs',
+        'US$ 2.000/mes (LATAM)',
+        'US$ 2,000/mo (LATAM)',
       ),
     },
   },
@@ -2323,37 +2417,36 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
   },
   {
     id: 'vibrant',
-    name: 'Vibrant',
+    name: 'Vesseo (ex Vibrant)',
     kind: 'wallet',
-    officialUrl: 'https://www.vibrantapp.com/',
-    sourceName: 'Vibrant · Ayuda Oficial y Condiciones AR',
-    sourceUrl: 'https://www.vibrantapp.com/',
+    officialUrl: 'https://vesseoapp.com/',
+    sourceName: 'Vesseo (ex Vibrant) · Sitio Oficial',
+    sourceUrl: 'https://vesseoapp.com/',
     sourceType: 'official_docs',
     currencies: ['ARS', 'USD', 'USDC', 'USDT'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs: 'Tarifas de red Stellar y rampas fiat según proveedor.',
     commissionsEn: 'Stellar network fees and third-party fiat ramp spreads.',
     conditionsEs:
-      'Billetera no custodiada enfocada en USDC (red Stellar); topes de recompensas hasta 10.000 USDC en Argentina.',
+      'Billetera de autocustodia en red Stellar (USDC); programa de rendimientos finalizado el 04/01/2026; rampas fiat según proveedor y KYC.',
     conditionsEn:
-      'Self-custody USDC wallet on Stellar; local reward cap up to 10,000 USDC in Argentina.',
+      'Self-custody USDC wallet on Stellar; rewards yield program ended on 2026-01-04; local fiat ramps depend on partner and KYC.',
     verificationEs: 'KYC requerido únicamente al usar rampas fiat locales.',
     verificationEn: 'KYC required on third-party local fiat ramps.',
     criptoyaSlugs: ['vibrant'],
     customLimits: {
       daily: documentedField(
-        'Operaciones self-custody on-chain ilimitadas; ingresos y egresos en ARS sujetos a la rampa local y nivel KYC.',
-        'Unlimited self-custody on-chain transfers; local ARS fiat ramps depend on partner KYC limits.',
+        'Operaciones self-custody on-chain sin tope de billetera; ingresos y egresos en ARS sujetos a la rampa local y nivel KYC.',
+        'Self-custody on-chain transfers without wallet ceiling; local ARS fiat ramps depend on partner KYC limits.',
         'docs',
-        'Ilimitado cripto (self-custody)',
-        'Unlimited crypto (self-custody)',
+        'Autocustodia · rampa KYC',
+        'Self-custody · KYC ramp',
       ),
-      monthly: documentedField(
-        'Sin tope mensual en billetera cripto no custodiada (rendimientos AR promocionales topeados en 10.000 USDC); rampas fiat según KYC.',
-        'Unlimited non-custodial crypto wallet (AR rewards capped at 10,000 USDC); local fiat ramps per KYC.',
-        'docs',
-        'Ilimitado cripto · fiat s/KYC',
-        'Unlimited crypto · fiat KYC',
+      monthly: personalizedField(
+        'Sin tope mensual propio en billetera cripto de autocustodia; rampas fiat según socio y nivel KYC.',
+        'No fixed wallet ceiling in self-custody crypto; local fiat ramps depend on partner KYC tier.',
+        'Autocustodia · fiat s/KYC',
+        'Self-custody · fiat KYC',
       ),
     },
   },
@@ -2368,32 +2461,29 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['USD', 'USDT', 'USDC', 'BTC'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Comisiones de conversión y retiros BEP20/red por tarifario.',
+      'Comisiones de conversión y retiros BEP20/red por tarifario en x4t.com.',
     commissionsEn:
-      'Conversion spreads and BEP20/network withdrawal fees apply.',
+      'Conversion spreads and BEP20/network withdrawal fees per x4t.com schedule.',
     conditionsEs:
-      'Exchange regional orientado a USD y stablecoins (infraestructura BEP20/redes cripto); efectivo/bancos requiere KYC.',
+      'Exchange regional (Paraguay) orientado a PYG, USD y stablecoins; efectivo/bancos requiere KYC.',
     conditionsEn:
-      'Regional USD & stablecoin exchange; cash and bank rails require KYC.',
+      'Regional exchange (Paraguay) supporting PYG, USD & stablecoins; cash and bank rails require KYC.',
     verificationEs:
-      'Sin KYC para depósitos/retiros cripto; KYC obligatorio para fiat/bancos.',
-    verificationEn:
-      'Crypto deposits/withdrawals without KYC; bank/cash requires KYC.',
+      'KYC obligatorio según método fiat/bancario y nivel de cuenta.',
+    verificationEn: 'Mandatory KYC based on bank/cash rail and account tier.',
     criptoyaSlugs: ['x4t'],
     customLimits: {
-      daily: documentedField(
-        'Sin tope duro máximo para operaciones cripto; montos superiores a US$ 1.000 o retiros fiat de tesorería pueden requerir aprobación o aviso previo.',
-        'No strict hard cap on crypto trades; larger amounts (>US$ 1,000) or cash/bank off-ramps may trigger treasury review.',
-        'docs',
-        'Ilimitado cripto (>US$ 1k rev.)',
-        'Unlimited crypto (>1k review)',
+      daily: personalizedField(
+        'Límites y mínimos operativos según par, método de pago y KYC en x4t.com.',
+        'Operational limits and minimums per pair, payment rail, and KYC at x4t.com.',
+        'Según KYC / método',
+        'Per KYC / method',
       ),
-      monthly: documentedField(
-        'Sin límite mensual fijo publicado para cripto y transferencias verificadas.',
-        'No fixed monthly cap published for crypto or KYC-verified operations.',
-        'docs',
-        'Ilimitado (s/tesorería)',
-        'Unlimited (treasury check)',
+      monthly: personalizedField(
+        'Límites y mínimos operativos según par, método de pago y KYC en x4t.com.',
+        'Operational limits and minimums per pair, payment rail, and KYC at x4t.com.',
+        'Según KYC / método',
+        'Per KYC / method',
       ),
     },
   },
@@ -2668,9 +2758,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['BRL', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      '~1% en conversión rápida USDT/USDC o libro Pro; retiro por red en /api/fees.',
+      'Conversión rápida con spread o libro Pro con tarifa maker/taker según volumen; retiro por red en /api/fees.',
     commissionsEn:
-      '~1% Quick Trade USDT/USDC or Pro book fees; network withdrawal fees on /api/fees.',
+      'Quick Trade spread or tiered Pro book maker/taker fees; network withdrawal fees on /api/fees.',
     conditionsEs:
       'Principal exchange de Brasil (opera en BRL vía Pix/TED a CPF propio).',
     conditionsEn:
@@ -2828,20 +2918,20 @@ export function buildRegulatoryRules(
       id: 'bcra-mlc-persona-humana',
       authority: 'BCRA',
       category: 'operational_limit',
-      titleEs: 'Acceso al Mercado Libre de Cambios (Dólar Oficial)',
-      titleEn: 'Official FX market access (MLC)',
+      titleEs: 'Acceso al Mercado Libre de Cambios (Com. "A" 8226)',
+      titleEn: 'Official FX market access (BCRA Com. "A" 8226)',
       summaryEs:
-        'Personas humanas residentes pueden adquirir moneda extranjera mediante débito en cuenta bancaria local, cumpliendo requisitos de consistencia de ingresos/activos y declaraciones juradas vigentes.',
+        'Com. "A" 8226 eliminó el cupo de US$ 200/mes para compras de personas humanas por canales digitales/home banking (sujeto a consistencia patrimonial); las compras en efectivo por ventanilla tienen tope de US$ 100/mes.',
       summaryEn:
-        'Resident individuals may buy foreign currency via local bank debit subject to income/asset consistency and active BCRA FX declarations.',
+        'Com. "A" 8226 removed the US$ 200/mo cap for individuals via digital/bank channels (subject to income/asset consistency); cash purchases over the counter remain capped at US$ 100/month.',
       amountTextEs:
-        'Según consistencia patrimonial e incompatibilidades cruzadas vigentes',
+        'Sin tope cuantitativo digital · US$ 100/mes en efectivo · Restricción cruzada 90 días',
       amountTextEn:
-        'Subject to declared asset consistency and active cross-market rules',
+        'No digital amount cap · US$ 100/mo cash · 90-day cross-market rule',
       noteEs:
-        'Verificar restricciones cruzadas vigentes (p. ej. plazos entre dólar oficial y MEP/CCL o cargos directivos según Com. BCRA).',
+        'Rige restricción cruzada de 90 días entre compra de dólar oficial y dólar MEP/CCL.',
       noteEn:
-        'Check active cross-market rules (such as holding/cool-down rules between official USD and MEP/CCL).',
+        'A 90-day cross-market cool-down rule applies between official USD and MEP/CCL.',
       sourceUrl: 'https://www.bcra.gob.ar/Pdfs/Texord/t-excam.pdf',
       updatedAt,
     },
@@ -2854,9 +2944,9 @@ export function buildRegulatoryRules(
       titleEn:
         'Monthly reporting threshold RG 5699/2025 (banks, PSPs, PSAVs & brokers)',
       summaryEs:
-        'ARCA NO fija un tope diario: el régimen informativo evalúa montos acumulados o saldos finales por mes calendario. Bancos, PSP y PSAV informan desde $ 50 M/mes (PH) y $ 30 M/mes (PJ); ALyCs y plazos fijos desde $ 100 M/mes (PH); extracciones en efectivo desde $ 10 M/mes.',
+        'ARCA NO fija un tope diario: el régimen informativo evalúa montos acumulados o saldos finales por mes calendario (con actualización semestral por IPC). Bancos, PSP y PSAV informan desde $ 50 M/mes (PH) y $ 30 M/mes (PJ); ALyCs y plazos fijos desde $ 100 M/mes (PH); extracciones en efectivo desde $ 10 M/mes.',
       summaryEn:
-        'ARCA sets NO daily cap: reporting evaluates monthly totals or closing balances. Banks/PSPs/PSAVs report from ARS 50M/month (individuals) / ARS 30M (entities); ALyCs & time deposits from ARS 100M/month (individuals); cash withdrawals from ARS 10M/month.',
+        'ARCA sets NO daily cap: reporting evaluates monthly totals or closing balances (updated semi-annually by CPI). Banks/PSPs/PSAVs report from ARS 50M/month (individuals) / ARS 30M (entities); ALyCs & time deposits from ARS 100M/month (individuals); cash withdrawals from ARS 10M/month.',
       amountTextEs:
         '$ 50.000.000/mes bancos/PSP (PH) · $ 100.000.000/mes ALyC · Sin tope diario ARCA',
       amountTextEn:
@@ -2865,7 +2955,7 @@ export function buildRegulatoryRules(
         'NO es un límite operativo ni exención impositiva (Ganancias cedular aplica según resultado neto y el banco puede pedir respaldo UIF por montos inferiores).',
       noteEn:
         'NOT an operational cap or tax exemption (capital gains tax depends on net profit and AML/source-of-funds checks may happen below the threshold).',
-      sourceUrl: 'https://www.afip.gob.ar/',
+      sourceUrl: 'https://www.arca.gob.ar/',
       updatedAt,
     },
     {
@@ -2886,7 +2976,7 @@ export function buildRegulatoryRules(
         'Conservar comprobantes de licitud (recibos, facturas, boletos de compra/venta USD y movimientos cripto) ante eventuales pedidos de cumplimiento o fiscales.',
       noteEn:
         'Keep supporting income, FX, and crypto transaction receipts for potential compliance or tax audits.',
-      sourceUrl: 'https://www.afip.gob.ar/',
+      sourceUrl: 'https://www.arca.gob.ar/',
       updatedAt,
     },
   ];
@@ -3007,6 +3097,7 @@ export function mergeLiveEntityCatalog(params: {
     const operations = new Set<EntityOperationType>(seed.operations);
     let logoUrl: string | null = null;
     let is24x7 = seed.is24x7 ?? false;
+    const hasCuratedIs24x7 = seed.is24x7 !== undefined;
     let hoursLabel = seed.hoursLabel ?? '';
     let extraCondition = '';
 
@@ -3017,7 +3108,7 @@ export function mergeLiveEntityCatalog(params: {
       const usdtProv = usdtBySlug.get(key);
       if (usdProv) {
         logoUrl ??= sanitizeExternalUrl(usdProv.logoUrl ?? usdProv.logo);
-        if (usdProv.is24x7) is24x7 = true;
+        if (!hasCuratedIs24x7 && usdProv.is24x7) is24x7 = true;
         if (!hoursLabel && usdProv.hours?.open && usdProv.hours?.close) {
           hoursLabel = `${usdProv.hours.open}–${usdProv.hours.close} ART`;
         }
@@ -3031,7 +3122,7 @@ export function mergeLiveEntityCatalog(params: {
         logoUrl ??= sanitizeExternalUrl(usdtProv.logo ?? usdtProv.logoUrl);
         currencies.add('USDT');
         operations.add('crypto_trade');
-        if (usdtProv.is24x7) is24x7 = true;
+        if (!hasCuratedIs24x7 && usdtProv.is24x7) is24x7 = true;
       }
       if (usdcSet.has(key)) currencies.add('USDC');
       if (btcSet.has(key)) currencies.add('BTC');
@@ -3065,7 +3156,9 @@ export function mergeLiveEntityCatalog(params: {
 
     if (!hoursLabel) {
       hoursLabel =
-        is24x7 || seed.kind === 'exchange' ? '24/7' : '10:00–17:00 ART';
+        is24x7 || seed.kind === 'exchange'
+          ? '24/7'
+          : 'Horario bancario (ver app)';
     }
 
     const baseLimits = defaultLimits(seed.kind, uvaValue);
@@ -3175,7 +3268,7 @@ export function mergeLiveEntityCatalog(params: {
         ? '24/7'
         : p.hours?.open && p.hours?.close
           ? `${p.hours.open}–${p.hours.close} ART`
-          : '10:00–17:00 ART',
+          : 'No publicado',
       is24x7: Boolean(p.is24x7),
       conditionsEs:
         p.conditions ||
@@ -3184,7 +3277,7 @@ export function mergeLiveEntityCatalog(params: {
         p.conditions || 'Subject to current platform terms and conditions.',
       verificationEs: 'Validación de identidad (KYC) requerida por la entidad.',
       verificationEn: 'Identity verification (KYC) required by the entity.',
-      sourceName: 'ComparaDólar API (/providers)',
+      sourceName: 'ComparaDólar API (/usd, /usdt)',
       sourceUrl: sanitizeExternalUrl(p.url) ?? 'https://comparadolar.ar/docs/',
       sourceType: 'aggregator_api',
       updatedAt,
@@ -3373,12 +3466,12 @@ export function filterEntities(
 
 const APP_MONTHLY_BELOW_ARCA_IDS = new Set([
   'fiwind',
-  'astropay',
   'takenos',
   'wallbit',
   'cryptomkt',
   'grabrfi',
   'vitawallet',
+  'peanut',
 ]);
 
 export type PrimaryLimitTone =

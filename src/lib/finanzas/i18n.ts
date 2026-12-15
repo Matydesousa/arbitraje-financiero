@@ -253,28 +253,28 @@ export const finanzasCopy = {
     normativeUvaLabel: 'UVA:',
     arcaMiniLead: 'Referencia ARCA:',
     arcaMiniText:
-      'mantenete por debajo de $ 20 M diarios y $ 50 M mensuales por cuenta.',
+      'RG 5699/2025: sin tope diario; umbral informativo mensual de $ 50 M en bancos/PSP/PSAV y $ 100 M en ALyC (PH).',
     arcaMiniLink: 'Ver normativa y guía ↓',
     entitiesJumpHotBtn: 'Ir al Top entidades ↓',
-    guideTitle: 'Recomendaciones prácticas de referencia',
-    guideBadge: 'Referencia orientativa · No reemplaza asesoría contable',
-    guideRefMonthlyLabel: 'Referencia mensual prudencial (por cuenta)',
-    guideRefMonthlyValue: '< $ 35–40 M ARS / mes',
+    guideTitle: 'Claves operativas verificadas (ARCA / BCRA)',
+    guideBadge: 'Normativa vigente · No reemplaza asesoría contable',
+    guideRefMonthlyLabel: 'Umbral informativo mensual ARCA (PH)',
+    guideRefMonthlyValue: '$ 50 M bancos/PSP · $ 100 M ALyC',
     guideRefMonthlyDesc:
-      'Margen debajo de los $ 50 M de ARCA RG 5699/2025 (cubre variaciones del dólar y vueltas extra).',
-    guideRefDailyLabel: 'Referencia diaria prudencial (por cuenta)',
-    guideRefDailyValue: '< $ 15–20 M ARS / día',
+      'RG 5699/2025: cómputo mensual acumulado por entidad (PJ: $ 30 M; efectivo: $ 10 M; actualización semestral por IPC).',
+    guideRefDailyLabel: 'Límite diario BCRA vs. ARCA',
+    guideRefDailyValue: 'Sin tope diario ARCA · 15.000 UVAs BCRA',
     guideRefDailyDesc:
-      'ARCA no tiene tope diario, pero evitar picos cerca de $ 20 M reduce alertas automáticas bancarias.',
+      'ARCA no fija tope diario; el piso operativo diario de transferencias electrónicas es 15.000 UVAs en ARS y US$ 12.500 en USD (BCRA).',
     guidePoint1Title: 'Cada vuelta suma al acumulado mensual:',
     guidePoint1Body:
       'rotar $ 5 M diez veces en la misma cuenta genera $ 50 M de ingresos y $ 50 M de egresos en el mes; los movimientos en USD también computan convertidos al BNA comprador de cierre.',
     guidePoint2Title: 'Compliance / UIF puede actuar antes de $ 50 M:',
     guidePoint2Body:
-      'en cuentas nuevas o con ingresos declarados bajos, un banco o exchange puede pedir origen de fondos desde $ 5 M–10 M/mes. Conviene escalar el volumen gradualmente.',
+      'cada banco, billetera o PSAV es sujeto obligado ante la UIF y puede solicitar documentación de origen de fondos incluso por debajo de $ 50 M si el volumen no coincide con tu perfil declarado.',
     guidePoint3Title: 'Primero rigen los pisos propios de cada app:',
     guidePoint3Body:
-      'varias billeteras y exchanges tienen topes base menores a $ 50 M (indicados como (app) en el catálogo, p. ej. Fiwind, CryptoMKT, Takenos, Belo) hasta ampliar KYC.',
+      'varias billeteras y exchanges publican topes base menores a $ 50 M (indicados como (app) en el catálogo, p. ej. Fiwind, CryptoMKT, Takenos, Wallbit, GrabrFi, Vita Wallet, Peanut) hasta ampliar KYC.',
     guidePoint4Title: 'Comprobantes e impuestos reales:',
     guidePoint4Body:
       'guardar boletos de compra/venta USD y cripto permite demostrar que la ganancia real es el spread y no el capital rotado. No pasar $ 50 M no exime Ganancias ni reemplaza consultar a un contador.',
@@ -593,28 +593,29 @@ export const finanzasCopy = {
     normativeThresholdBadge: 'Reporting threshold (NOT a limit)',
     normativeUvaLabel: 'UVA:',
     arcaMiniLead: 'ARCA reference:',
-    arcaMiniText: 'stay below ARS 20M daily and ARS 50M monthly per account.',
+    arcaMiniText:
+      'RG 5699/2025: no daily cap; monthly reporting threshold of ARS 50M for banks/PSPs/PSAVs and ARS 100M for ALyC brokers (individuals).',
     arcaMiniLink: 'View regulations & guide ↓',
     entitiesJumpHotBtn: 'Jump to Top entities ↓',
-    guideTitle: 'Practical operating guidelines',
-    guideBadge: 'Reference only · Not tax advice',
-    guideRefMonthlyLabel: 'Prudential monthly reference (per account)',
-    guideRefMonthlyValue: '< ARS 35–40M / month',
+    guideTitle: 'Verified operating rules (ARCA / BCRA)',
+    guideBadge: 'Active regulations · Not tax advice',
+    guideRefMonthlyLabel: 'ARCA monthly reporting threshold (Individuals)',
+    guideRefMonthlyValue: 'ARS 50M banks/PSPs · ARS 100M ALyC',
     guideRefMonthlyDesc:
-      'Buffer below ARCA RG 5699/2025 ARS 50M threshold (covers FX shifts and extra loops).',
-    guideRefDailyLabel: 'Prudential daily reference (per account)',
-    guideRefDailyValue: '< ARS 15–20M / day',
+      'RG 5699/2025: cumulative monthly total per entity (companies: ARS 30M; cash: ARS 10M; semi-annual CPI update).',
+    guideRefDailyLabel: 'Daily cap: BCRA vs. ARCA',
+    guideRefDailyValue: 'No ARCA daily cap · 15,000 UVAs BCRA',
     guideRefDailyDesc:
-      'ARCA has no daily cap, but avoiding ~ARS 20M daily spikes reduces automated bank security flags.',
+      'ARCA sets no daily cap; the electronic transfer operational floor is 15,000 UVAs in ARS and US$ 12,500 in USD (BCRA).',
     guidePoint1Title: 'Every loop adds to the monthly total:',
     guidePoint1Body:
       'rotating ARS 5M ten times in one account counts as ARS 50M in inflows and ARS 50M in outflows for the month; USD activity also counts converted at month-end BNA bid.',
     guidePoint2Title: 'Compliance / AML may trigger below ARS 50M:',
     guidePoint2Body:
-      'on newer accounts or lower declared income, a bank or exchange can request source-of-funds proof from ARS 5M–10M/month. Scale volume gradually.',
+      'every bank, wallet, or PSAV is an AML obliged entity (UIF) and may request source-of-funds proof even below ARS 50M when activity diverges from your declared profile.',
     guidePoint3Title: 'App-specific caps bind first:',
     guidePoint3Body:
-      'several wallets and exchanges start below ARS 50M (labeled (app) in the catalog, e.g. Fiwind, CryptoMKT, Takenos, Belo) until KYC limits are raised.',
+      'several wallets and exchanges publish base caps below ARS 50M (labeled (app) in the catalog, e.g. Fiwind, CryptoMKT, Takenos, Wallbit, GrabrFi, Vita Wallet, Peanut) until KYC limits are raised.',
     guidePoint4Title: 'Receipts and real taxes:',
     guidePoint4Body:
       'keeping USD FX and crypto trade receipts proves your real gain is the spread rather than rotated principal. Staying under ARS 50M does not waive taxes or replace a CPA.',

@@ -584,6 +584,8 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
   expect(binance.limits.perOperation.valueEs).toContain('2000');
 
   const brubank = entities.find((e) => e.id === 'brubank')!;
+  expect(brubank.is24x7).toBe(false);
+  expect(brubank.hoursLabel).toBe('06:00–00:00 ART');
   expect(brubank.limits.perOperation.status).toBe('personalized');
   expect(brubank.limits.weekly.status).toBe('not_published');
   expect(brubank.limits.daily.sourceKind).toBe('bcra_normative');
@@ -605,13 +607,25 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
   expect(bybit.limits.daily.shortEs).toContain('1.000.000 USDT');
   expect(bybit.limits.monthly.shortEs).toContain('Ilimitado');
 
-  // Nuevas entidades curadas con pisos numéricos verificados
+  // Entidades auditadas: valores verificados o marcados como personalizados sin suposiciones
   expect(
     entities.find((e) => e.id === 'cryptomkt')!.limits.monthly.shortEs,
   ).toContain('US$ 850');
-  expect(
-    entities.find((e) => e.id === 'grabrfi')!.limits.monthly.shortEs,
-  ).toContain('US$ 20.000');
+  const grabrfi = entities.find((e) => e.id === 'grabrfi')!;
+  expect(grabrfi.limits.daily.shortEs).toContain('US$ 5.000 ret. / 2k dep.');
+  expect(grabrfi.limits.monthly.shortEs).toContain(
+    'US$ 20.000 ret. / 15k dep.',
+  );
+  expect(grabrfi.limits.annual.shortEs).toContain('US$ 180.000');
+
+  const wallbit = entities.find((e) => e.id === 'wallbit')!;
+  expect(wallbit.limits.daily.shortEs).toContain('US$ 3.000 ret. / 6k dep.');
+  expect(wallbit.limits.monthly.shortEs).toContain('US$ 10.000 ret. / 6k dep.');
+
+  const global66 = entities.find((e) => e.id === 'global66')!;
+  expect(global66.limits.perOperation.valueEs).toContain('30.000');
+  expect(global66.limits.monthly.shortEs).toContain('Ilimitado');
+
   expect(
     entities.find((e) => e.id === 'vitawallet')!.limits.monthly.shortEs,
   ).toContain('US$ 2.500');
@@ -626,10 +640,24 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
   );
   expect(
     entities.find((e) => e.id === 'kraken')!.limits.daily.shortEs,
-  ).toContain('US$ 500.000');
+  ).toContain('Dinámico');
+  expect(entities.find((e) => e.id === 'xapo')!.limits.daily.shortEs).toContain(
+    'LN US$ 1k/tx',
+  );
+  const vibrant = entities.find((e) => e.id === 'vibrant')!;
+  expect(vibrant.name).toBe('Vesseo (ex Vibrant)');
+  expect(vibrant.conditionsEs).not.toContain('10.000 USDC');
   expect(
     entities.find((e) => e.id === 'bitfinex')!.limits.daily.shortEs,
   ).toContain('Ilimitado');
+
+  // Sin aproximaciones "~" en comisiones curadas
+  const curatedWithTildeComm = entities.filter(
+    (e) =>
+      e.sourceType !== 'aggregator_api' &&
+      (e.commissionsEs.includes('~') || e.commissionsEn.includes('~')),
+  );
+  expect(curatedWithTildeComm).toEqual([]);
 
   // Deduplicación de pluscrypto -> plus y saldoar + saldo -> saldoar
   expect(entities.filter((e) => e.id === 'plus')).toHaveLength(1);
@@ -656,11 +684,25 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
     scope: 'alyc_100m',
     monthlyThresholdArs: 100_000_000,
   });
+  expect(entities.find((e) => e.id === 'plus')!.arcaReporting).toMatchObject({
+    scope: 'local_50m',
+    monthlyThresholdArs: 50_000_000,
+  });
   expect(
-    entities.find((e) => e.id === 'astropay')!.arcaReporting,
+    entities.find((e) => e.id === 'tiendadolar')!.arcaReporting,
   ).toMatchObject({
+    scope: 'local_50m',
+    monthlyThresholdArs: 50_000_000,
+  });
+  const astropay = entities.find((e) => e.id === 'astropay')!;
+  expect(astropay.arcaReporting).toMatchObject({
     scope: 'local_rail_50m',
     monthlyThresholdArs: 50_000_000,
+  });
+  expect(astropay.limits.monthly.status).toBe('personalized');
+  expect(resolvePrimaryRowLimits(astropay, 'es').monthly).toEqual({
+    text: '$ 50 M (ARCA)',
+    tone: 'arca-50m',
   });
   expect(entities.find((e) => e.id === 'kraken')!.arcaReporting).toMatchObject({
     scope: 'offshore',
@@ -707,19 +749,23 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
     'es',
   );
   expect(krakenPrimary.monthly).toEqual({
-    text: 'Ilimitado (Exterior)',
-    tone: 'arca-offshore',
+    text: 'Dinámico (<100k fiat) (Exterior)',
+    tone: 'fixed',
   });
 
-  const global66Primary = resolvePrimaryRowLimits(
-    entities.find((e) => e.id === 'global66')!,
+  const peanutPrimary = resolvePrimaryRowLimits(
+    entities.find((e) => e.id === 'peanut')!,
     'es',
   );
-  expect(global66Primary.monthly.text).toContain('US$ 10.000');
-  expect(global66Primary.monthly.text).toContain('Exterior');
+  expect(peanutPrimary.monthly).toEqual({
+    text: 'US$ 2.000/mes (LATAM) (app)',
+    tone: 'fixed',
+  });
 
   // Descubre dinámicamente proveedores nuevos tanto de ComparaDólar como de CriptoYa
-  expect(entities.some((e) => e.slug === 'banco-nuevo-test')).toBe(true);
+  const nuevoBanco = entities.find((e) => e.slug === 'banco-nuevo-test')!;
+  expect(nuevoBanco).toBeDefined();
+  expect(nuevoBanco.hoursLabel).toBe('No publicado');
   expect(entities.some((e) => e.slug === 'exchange-nuevo')).toBe(true);
 
   const banksOnly = filterEntities(entities, { kind: 'bank' });
@@ -761,13 +807,15 @@ test('logos de entidades: ninguna entidad curada queda sin logo HTTPS, incluye d
   );
   expect(missingLogos).toEqual([]);
 
-  // Entidad descubierta de CriptoYa (dolarapp) toma metadatos ARQ y logo oficial
+  // Entidad curada ARQ (DolarApp) con riel local ARS y logo oficial
   const dolarApp = catalogWithoutUpstream.find((e) => e.slug === 'dolarapp');
   expect(dolarApp).toBeDefined();
   expect(dolarApp?.name).toBe('ARQ (DolarApp)');
+  expect(dolarApp?.arcaReporting.scope).toBe('local_rail_50m');
+  expect(dolarApp?.limits.monthly.status).toBe('personalized');
   expect(dolarApp?.officialUrl).toBe('https://arqfinance.com/');
   expect(dolarApp?.logoUrl).toBe(
-    'https://api.argentinadatos.com/static/logos/arq.png',
+    'https://api.argentinadatos.com/static/logos/dolarapp.png',
   );
 
   // Entidad descubierta dinámicamente sin logo upstream usa favicon del sitio oficial
@@ -868,6 +916,9 @@ test('normativa ARCA y BCRA: diferencia límites operativos de umbrales informat
   expect(arcaRules.every((r) => r.category === 'reporting_threshold')).toBe(
     true,
   );
+  expect(
+    arcaRules.every((r) => r.sourceUrl === 'https://www.arca.gob.ar/'),
+  ).toBe(true);
   expect(arcaRules[0].amountTextEs).toContain('Sin tope diario ARCA');
   expect(arcaRules[0].noteEs).toContain('NO es un límite operativo');
 });
