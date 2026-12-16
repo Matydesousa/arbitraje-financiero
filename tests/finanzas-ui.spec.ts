@@ -2354,7 +2354,8 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
     lastAlertTier: number | null;
     lastNotifiedAt: string | null;
     lastNotifiedPct: number | null;
-    lastEvent: 'crossed_above' | 'step_up' | 'dropped_below' | null;
+    lastEvent:
+      'crossed_above' | 'step_up' | 'still_above' | 'dropped_below' | null;
     lastError: string | null;
   }
 

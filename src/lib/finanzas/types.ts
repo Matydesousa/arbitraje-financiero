@@ -512,7 +512,7 @@ export interface HotEntitiesRankingResult {
 export type WhatsappAlertState = 'below' | 'above';
 
 export type WhatsappAlertEventType =
-  'crossed_above' | 'step_up' | 'dropped_below';
+  'crossed_above' | 'step_up' | 'still_above' | 'dropped_below';
 
 export type WhatsappAlertP2pMode = 'with_p2p' | 'without_p2p';
 
@@ -544,6 +544,7 @@ export interface WhatsappAlertSubscriber {
   lastNotifiedPct: number | null;
   lastEvent: WhatsappAlertEventType | null;
   lastError: string | null;
+  aboveSinceAt?: string | null;
 }
 
 export interface WhatsappAlertPublicSubscriber {
@@ -560,6 +561,7 @@ export interface WhatsappAlertPublicSubscriber {
   lastNotifiedPct: number | null;
   lastEvent: WhatsappAlertEventType | null;
   lastError: string | null;
+  aboveSinceAt?: string | null;
 }
 
 export interface WhatsappAlertsConfigInfo {
@@ -568,6 +570,7 @@ export interface WhatsappAlertsConfigInfo {
   stepProfitPct: number;
   includeP2p: boolean;
   checkIntervalMinutes: number;
+  reminderIntervalMinutes?: number;
   maxSubscribers: number;
   setupGuideUrl: string;
   activationMessage: string;
@@ -586,4 +589,5 @@ export interface WhatsappAlertDecision {
   nextState: WhatsappAlertState;
   nextTier: number | null;
   notifiedPct?: number | null;
+  nextAboveSinceAt?: string | null;
 }

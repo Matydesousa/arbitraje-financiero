@@ -117,7 +117,7 @@ export const finanzasCopy = {
     waAlertsTitle: 'Alertas por WhatsApp',
     waAlertsSummaryDefault: 'Reglas personalizables · cada 5 min',
     waAlertsRuleNote:
-      'Evaluamos cada 5 min la mejor vuelta operable según tus reglas (Con P2P o Solo sin P2P, umbral mínimo, escalón de suba, capital de referencia, horario silencioso ART opcional y filtro opcional por Mis plataformas).',
+      'Evaluamos cada 5 min la mejor vuelta operable según tus reglas (Con P2P o Solo sin P2P, umbral mínimo, escalón de suba, recordatorio cada 1 h si sigue positivo, capital de referencia, horario silencioso ART opcional y filtro opcional por Mis plataformas).',
     waSetupTitle: 'Cómo conseguir tu API Key gratis (30 segundos)',
     waOpenWhatsappBtn: 'Abrir WhatsApp con CallMeBot ↗',
     waSetupStep1:
@@ -460,7 +460,7 @@ export const finanzasCopy = {
     waAlertsTitle: 'WhatsApp alerts',
     waAlertsSummaryDefault: 'Custom rules · every 5 min',
     waAlertsRuleNote:
-      'Checked every 5 min on the best operable loop using your rules (With P2P or Non-P2P only, minimum threshold, step-up, reference capital, optional ART quiet hours, and optional My platforms filter).',
+      'Checked every 5 min on the best operable loop using your rules (With P2P or Non-P2P only, minimum threshold, step-up, 1 h reminder while still positive, reference capital, optional ART quiet hours, and optional My platforms filter).',
     waSetupTitle: 'How to get your free API Key (30 seconds)',
     waOpenWhatsappBtn: 'Open WhatsApp with CallMeBot ↗',
     waSetupStep1:

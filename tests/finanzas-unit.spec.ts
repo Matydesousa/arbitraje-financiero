@@ -54,6 +54,7 @@ import {
   parseBinanceP2pLocalUsdPrice,
 } from '../src/lib/finanzas/p2p-usd';
 import {
+  ALERT_REMINDER_INTERVAL_MS,
   DEFAULT_FINANZAS_PAGE_URL,
   DEFAULT_WHATSAPP_ALERT_PREFERENCES,
   buildCallMeBotUrl,
@@ -3454,4 +3455,293 @@ test('vigencia de dólar oficial: admite hasta 1 hora en horario abierto y desca
     capitalArs: 1_000_000,
   });
   expect(closedRoute.isOperable).toBe(false);
+});
+
+test('alertas WhatsApp: recordatorio horario (still_above) mientras sigue positivo', async () => {
+  expect(ALERT_REMINDER_INTERVAL_MS).toBe(60 * 60 * 1000);
+
+  const t0 = Date.parse('2026-12-16T15:00:00.000Z'); // 12:00 ART
+  const minMs = 60_000;
+
+  let sub: WhatsappAlertSubscriber = {
+    id: 'sub-reminder',
+    label: 'Estable',
+    phone: '5491155556666',
+    apiKey: 'secret12',
+    enabled: true,
+    createdAt: new Date(t0 - 10 * minMs).toISOString(),
+    lastAlertState: 'below',
+    lastAlertTier: null,
+    lastNotifiedAt: null,
+    lastNotifiedPct: null,
+    lastEvent: null,
+    lastError: null,
+    aboveSinceAt: null,
+  };
+
+  const applyAt = (
+    offsetMinutes: number,
+    oppPct: number | null,
+    nonP2pPct: number | null = null,
+    prefsOverride?: WhatsappAlertSubscriber['preferences'],
+  ): ReturnType<typeof evaluateSubscriberAlert> => {
+    const nowMs = t0 + offsetMinutes * minMs;
+    const targetSub = prefsOverride
+      ? { ...sub, preferences: prefsOverride }
+      : sub;
+    const decision = evaluateSubscriberAlert({
+      subscriber: targetSub,
+      bestOpportunity: oppPct !== null ? makeFakeAlertOpp(oppPct, true) : null,
+      bestNonP2pOpportunity:
+        nonP2pPct !== null ? makeFakeAlertOpp(nonP2pPct, false) : null,
+      nowMs,
+    });
+    if (decision.shouldSend) {
+      sub = {
+        ...targetSub,
+        lastAlertState: decision.nextState,
+        lastAlertTier: decision.nextTier,
+        lastEvent: decision.event,
+        lastNotifiedAt: new Date(nowMs).toISOString(),
+        lastNotifiedPct: decision.notifiedPct ?? null,
+        aboveSinceAt: decision.nextAboveSinceAt ?? null,
+      };
+    }
+    return decision;
+  };
+
+  // t0: cruza umbral inicial con +0,60 % -> crossed_above y fija aboveSinceAt = t0
+  const cross = applyAt(0, 0.6, 0.42);
+  expect(cross.shouldSend).toBe(true);
+  expect(cross.event).toBe('crossed_above');
+  expect(cross.nextAboveSinceAt).toBe(new Date(t0).toISOString());
+
+  // t0 + 20 min: sube a +0,90 % (escalón >= 0,80 %) -> step_up y conserva aboveSinceAt = t0
+  const step = applyAt(20, 0.9, 0.58);
+  expect(step.shouldSend).toBe(true);
+  expect(step.event).toBe('step_up');
+  expect(step.nextTier).toBe(1);
+  expect(step.nextAboveSinceAt).toBe(new Date(t0).toISOString());
+
+  // t0 + 75 min (55 min desde step_up): sigue estable en +0,90 % -> silencio
+  expect(applyAt(75, 0.9, 0.58).shouldSend).toBe(false);
+
+  // t0 + 80 min (60 min desde step_up): recordatorio horario still_above (1 h 20 min en positivo)
+  const reminder1 = applyAt(80, 0.9, 0.58);
+  expect(reminder1.shouldSend).toBe(true);
+  expect(reminder1.event).toBe('still_above');
+  expect(reminder1.nextState).toBe('above');
+  expect(reminder1.nextTier).toBe(1);
+  expect(reminder1.nextAboveSinceAt).toBe(new Date(t0).toISOString());
+  expect(reminder1.notifiedPct).toBe(0.9);
+  expect(reminder1.message).toContain('Sigue positivo (1 h 20 min)');
+  expect(reminder1.message).toContain('*Con P2P:* *+0,90 %*');
+  expect(reminder1.message).toContain('*Sin P2P:* *+0,58 %*');
+
+  // t0 + 85 min: baja leve a +0,75 % (sigue >= 0,50 %) -> silencio y conserva nextTier=1
+  expect(applyAt(85, 0.75, 0.52).shouldSend).toBe(false);
+
+  // Oscila a +0,85 % dentro de la hora -> sigue conservando tier 1, NO dispara step_up falso
+  expect(applyAt(110, 0.85, 0.55).shouldSend).toBe(false);
+
+  // t0 + 140 min (60 min desde reminder1): nuevo recordatorio horario (2 h 20 min en positivo)
+  const reminder2 = applyAt(140, 0.75, 0.52);
+  expect(reminder2.shouldSend).toBe(true);
+  expect(reminder2.event).toBe('still_above');
+  expect(reminder2.nextTier).toBe(1);
+  expect(reminder2.message).toContain('Sigue positivo (2 h 20 min)');
+  expect(reminder2.message).toContain('*Con P2P:* *+0,75 %*');
+
+  // Modo Solo sin P2P con still_above -> solo bloque Sin P2P
+  const noP2pReminder = evaluateSubscriberAlert({
+    subscriber: {
+      ...sub,
+      preferences: {
+        ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+        p2pMode: 'without_p2p',
+      },
+    },
+    bestOpportunity: makeFakeAlertOpp(1.4, true),
+    bestNonP2pOpportunity: makeFakeAlertOpp(0.68, false),
+    nowMs: t0 + 200 * minMs,
+  });
+  expect(noP2pReminder.shouldSend).toBe(true);
+  expect(noP2pReminder.event).toBe('still_above');
+  expect(noP2pReminder.message).toContain('Sigue positivo (3 h 20 min)');
+  expect(noP2pReminder.message).toContain('*Sin P2P:* *+0,68 %*');
+  expect(noP2pReminder.message).not.toContain('*Con P2P:*');
+
+  // Horario silencioso ART suprime still_above y dispara al salir de la franja
+  const quietWindow = {
+    ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+    quietHoursEnabled: true,
+    quietStartArt: '14:00',
+    quietEndArt: '15:00',
+  };
+  // t0 + 140 min fue 14:20 ART -> t0 + 200 min = 15:20 ART, probamos a 14:35 ART (17:35Z = t0 + 155m, esperando >= 60m desde 14:20 ART no alcanza)
+  // Forzamos lastNotifiedAt 70 min antes de 14:30 ART
+  const quietSuppressed = evaluateSubscriberAlert({
+    subscriber: {
+      ...sub,
+      preferences: quietWindow,
+      lastNotifiedAt: new Date(
+        Date.parse('2026-12-16T16:15:00.000Z'),
+      ).toISOString(),
+    },
+    bestOpportunity: makeFakeAlertOpp(0.85, true),
+    nowMs: Date.parse('2026-12-16T17:30:00.000Z'), // 14:30 ART dentro de 14:00-15:00
+  });
+  expect(quietSuppressed.shouldSend).toBe(false);
+
+  const afterQuiet = evaluateSubscriberAlert({
+    subscriber: {
+      ...sub,
+      preferences: quietWindow,
+      lastNotifiedAt: new Date(
+        Date.parse('2026-12-16T16:15:00.000Z'),
+      ).toISOString(),
+    },
+    bestOpportunity: makeFakeAlertOpp(0.85, true),
+    nowMs: Date.parse('2026-12-16T18:05:00.000Z'), // 15:05 ART fuera de silencio
+  });
+  expect(afterQuiet.shouldSend).toBe(true);
+  expect(afterQuiet.event).toBe('still_above');
+
+  // Compatibilidad con suscriptor legado en KV sin aboveSinceAt (usa lastNotifiedAt)
+  const legacyAbove = evaluateSubscriberAlert({
+    subscriber: {
+      ...sub,
+      aboveSinceAt: undefined,
+      lastNotifiedAt: new Date(t0).toISOString(),
+    },
+    bestOpportunity: makeFakeAlertOpp(0.72, true),
+    nowMs: t0 + 60 * minMs,
+  });
+  expect(legacyAbove.shouldSend).toBe(true);
+  expect(legacyAbove.event).toBe('still_above');
+  expect(legacyAbove.message).toContain('Sigue positivo (1 h)');
+  expect(legacyAbove.nextAboveSinceAt).toBe(new Date(t0).toISOString());
+
+  // Al bajar del umbral limpia aboveSinceAt
+  const dropped = applyAt(210, 0.3, 0.2);
+  expect(dropped.shouldSend).toBe(true);
+  expect(dropped.event).toBe('dropped_below');
+  expect(dropped.nextState).toBe('below');
+  expect(dropped.nextAboveSinceAt).toBeNull();
+
+  // Persistencia en KV y reintento ante error en dispatchWhatsappAlertsForSnapshot
+  const kv = createFakeKv();
+  const env: WorkerEnv = {
+    FINANZAS_HISTORY: kv,
+    ASSETS: { fetch: async () => new Response('ok') },
+  };
+  const sentCalls: string[] = [];
+  let failCallMeBot = false;
+  const mockFetch: typeof fetch = async (input) => {
+    sentCalls.push(typeof input === 'string' ? input : input.toString());
+    if (failCallMeBot) {
+      return new Response('ERROR: temporary', { status: 200 });
+    }
+    return new Response('Message queued', { status: 200 });
+  };
+
+  await addAlertSubscriber(
+    env,
+    {
+      phone: '+54 9 11 7777-8888',
+      apiKey: '887766',
+      label: 'KV Reminder',
+      sendWelcome: false,
+    },
+    { fetchImpl: mockFetch, nowMs: t0 },
+  );
+
+  const stableSnap: MarketSnapshot = {
+    fetchedAt: new Date(t0).toISOString(),
+    capitalArs: 1_000_000,
+    volumeUsdt: 625,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [makeBank({ slug: 'brubank', name: 'Brubank', ask: 1600 })],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.0,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: [
+      makeCrypto({
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        totalBid: 1614.4, // +0,90 %
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    usdtFees: {
+      fiwind: { TON: { withdraw: 0, time: Math.floor(t0 / 1000) } },
+      satoshitango: { TON: { withdraw: 0, time: Math.floor(t0 / 1000) } },
+    },
+    opportunities: [],
+  };
+
+  // t0: cruza sobre 0,50 % con +0,90 %
+  const firstRun = await dispatchWhatsappAlertsForSnapshot(env, stableSnap, {
+    fetchImpl: mockFetch,
+    nowMs: t0,
+  });
+  expect(firstRun).toEqual({ checked: 1, sent: 1, errors: 0 });
+  const afterCross = await getWhatsappAlertsPayload(env);
+  expect(afterCross.subscribers[0].lastEvent).toBe('crossed_above');
+  expect(afterCross.subscribers[0].aboveSinceAt).toBe(
+    new Date(t0).toISOString(),
+  );
+
+  // t0 + 60 min: falla CallMeBot -> no actualiza lastNotifiedAt ni lastEvent
+  failCallMeBot = true;
+  const failedReminder = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    stableSnap,
+    {
+      fetchImpl: mockFetch,
+      nowMs: t0 + 60 * minMs,
+    },
+  );
+  expect(failedReminder).toEqual({ checked: 1, sent: 0, errors: 1 });
+  const afterFail = await getWhatsappAlertsPayload(env);
+  expect(afterFail.subscribers[0].lastEvent).toBe('crossed_above');
+  expect(afterFail.subscribers[0].lastNotifiedAt).toBe(
+    new Date(t0).toISOString(),
+  );
+
+  // t0 + 65 min: CallMeBot responde OK -> reintenta still_above y persiste en KV
+  failCallMeBot = false;
+  const retriedReminder = await dispatchWhatsappAlertsForSnapshot(
+    env,
+    stableSnap,
+    {
+      fetchImpl: mockFetch,
+      nowMs: t0 + 65 * minMs,
+    },
+  );
+  expect(retriedReminder).toEqual({ checked: 1, sent: 1, errors: 0 });
+  const lastMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  expect(lastMsg).toContain('Sigue positivo (1 h 5 min)');
+  expect(lastMsg).toContain('+0,90 %');
+
+  const afterReminder = await getWhatsappAlertsPayload(env);
+  expect(afterReminder.subscribers[0].lastEvent).toBe('still_above');
+  expect(afterReminder.subscribers[0].aboveSinceAt).toBe(
+    new Date(t0).toISOString(),
+  );
+  expect(afterReminder.subscribers[0].lastNotifiedAt).toBe(
+    new Date(t0 + 65 * minMs).toISOString(),
+  );
 });

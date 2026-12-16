@@ -26,6 +26,9 @@ export const ALERT_MAX_CAPITAL_ARS = 500_000_000;
 export const ALERT_DEFAULT_QUIET_START_ART = '23:00';
 export const ALERT_DEFAULT_QUIET_END_ART = '08:00';
 export const ALERT_CHECK_INTERVAL_MINUTES = 5;
+export const ALERT_REMINDER_INTERVAL_MINUTES = 60;
+export const ALERT_REMINDER_INTERVAL_MS =
+  ALERT_REMINDER_INTERVAL_MINUTES * 60 * 1000;
 export const ALERT_MAX_SUBSCRIBERS = 25;
 
 export const DEFAULT_WHATSAPP_ALERT_PREFERENCES: WhatsappAlertPreferences = {
@@ -72,6 +75,7 @@ export function getWhatsappAlertsConfig(): WhatsappAlertsConfigInfo {
     stepProfitPct: ALERT_STEP_PROFIT_PCT,
     includeP2p: true,
     checkIntervalMinutes: ALERT_CHECK_INTERVAL_MINUTES,
+    reminderIntervalMinutes: ALERT_REMINDER_INTERVAL_MINUTES,
     maxSubscribers: ALERT_MAX_SUBSCRIBERS,
     setupGuideUrl: CALLMEBOT_SETUP_URL,
     activationMessage: CALLMEBOT_ACTIVATION_PHRASE,
@@ -512,6 +516,7 @@ export function toPublicAlertSubscriber(
     lastNotifiedPct: subscriber.lastNotifiedPct,
     lastEvent: subscriber.lastEvent,
     lastError: subscriber.lastError,
+    aboveSinceAt: subscriber.aboveSinceAt ?? null,
   };
 }
 
@@ -662,6 +667,47 @@ function formatDroppedRouteLine(
   return `*${label}:* ${formatPct(opp.profitPct)} (${formatSignedArsRounded(opp.netProfitArs)}) · ${opp.bank.name} → ${opp.buyUsdt.name} → ${opp.sellUsdt.name}`;
 }
 
+function parseTimestampMs(iso: string | null | undefined): number | null {
+  if (typeof iso !== 'string' || !iso.trim()) return null;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatPositiveDuration(elapsedMs: number): string {
+  const totalMinutes = Math.max(1, Math.floor(elapsedMs / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours >= 1 && minutes > 0) {
+    return `${hours} h ${minutes} min`;
+  }
+  if (hours >= 1) {
+    return `${hours} h`;
+  }
+  return `${minutes} min`;
+}
+
+function buildPositiveHeader(
+  event: WhatsappAlertEventType,
+  currentThreshold: number,
+  timeText: string,
+  positiveDurationMs: number | null,
+): string {
+  if (event === 'step_up') {
+    return `📈 *Subió sobre ${formatPct(currentThreshold)}* · ${timeText}`;
+  }
+  if (event === 'still_above') {
+    if (
+      typeof positiveDurationMs === 'number' &&
+      Number.isFinite(positiveDurationMs) &&
+      positiveDurationMs >= 60_000
+    ) {
+      return `⏱️ *Sigue positivo (${formatPositiveDuration(positiveDurationMs)})* · ${timeText}`;
+    }
+    return `⏱️ *Sigue positivo* · ${timeText}`;
+  }
+  return `🚀 *Oportunidad de arbitraje* · ${timeText}`;
+}
+
 export function formatWhatsappAlertMessage(params: {
   event: WhatsappAlertEventType;
   opportunity: ArbitrageOpportunity | null;
@@ -670,6 +716,7 @@ export function formatWhatsappAlertMessage(params: {
   preferences?: Partial<WhatsappAlertPreferences> | null;
   nowMs?: number;
   pageUrl?: string;
+  positiveDurationMs?: number | null;
 }): string {
   const {
     event,
@@ -679,6 +726,7 @@ export function formatWhatsappAlertMessage(params: {
     preferences = null,
     nowMs = Date.now(),
     pageUrl = DEFAULT_FINANZAS_PAGE_URL,
+    positiveDurationMs = null,
   } = params;
   const prefs = normalizeAlertPreferences(preferences);
   const timeText = formatShortArtTime(nowMs);
@@ -714,10 +762,12 @@ export function formatWhatsappAlertMessage(params: {
       prefs.baseProfitPct,
       prefs.stepProfitPct,
     );
-    const header =
-      event === 'step_up'
-        ? `📈 *Subió sobre ${formatPct(currentThreshold)}* · ${timeText}`
-        : `🚀 *Oportunidad de arbitraje* · ${timeText}`;
+    const header = buildPositiveHeader(
+      event,
+      currentThreshold,
+      timeText,
+      positiveDurationMs,
+    );
 
     return [
       header,
@@ -751,10 +801,12 @@ export function formatWhatsappAlertMessage(params: {
     prefs.baseProfitPct,
     prefs.stepProfitPct,
   );
-  const header =
-    event === 'step_up'
-      ? `📈 *Subió sobre ${formatPct(currentThreshold)}* · ${timeText}`
-      : `🚀 *Oportunidad de arbitraje* · ${timeText}`;
+  const header = buildPositiveHeader(
+    event,
+    currentThreshold,
+    timeText,
+    positiveDurationMs,
+  );
 
   return [
     header,
@@ -797,7 +849,7 @@ export function formatWhatsappTestMessage(
     const lines = [
       '✅ *Alertas activadas*',
       `${greeting ? `${greeting}revisamos` : 'Revisamos'} cada ${ALERT_CHECK_INTERVAL_MINUTES} min la mejor vuelta con ${formatArsRounded(prefs.capitalArs)} (${modeText}).`,
-      `Te avisamos al superar ${formatPct(prefs.baseProfitPct)}, en cada suba de +${formatPct(prefs.stepProfitPct, false)} y si vuelve a bajar.`,
+      `Te avisamos al superar ${formatPct(prefs.baseProfitPct)}, en cada suba de +${formatPct(prefs.stepProfitPct, false)}, cada ${ALERT_REMINDER_INTERVAL_MINUTES} min si sigue positivo y si vuelve a bajar.`,
     ];
     if (prefs.quietHoursEnabled || prefs.useMyPlatforms) {
       const extras: string[] = [];
@@ -852,6 +904,7 @@ export function evaluateSubscriberAlert(params: {
       nextState: subscriber.lastAlertState,
       nextTier: subscriber.lastAlertTier,
       notifiedPct: null,
+      nextAboveSinceAt: subscriber.aboveSinceAt ?? null,
     };
   }
 
@@ -866,6 +919,7 @@ export function evaluateSubscriberAlert(params: {
       nextState: subscriber.lastAlertState,
       nextTier: subscriber.lastAlertTier,
       notifiedPct: null,
+      nextAboveSinceAt: subscriber.aboveSinceAt ?? null,
     };
   }
 
@@ -903,6 +957,7 @@ export function evaluateSubscriberAlert(params: {
         nextState: 'above',
         nextTier: currentTier,
         notifiedPct: profitPct,
+        nextAboveSinceAt: new Date(nowMs).toISOString(),
       };
     }
     return {
@@ -912,10 +967,20 @@ export function evaluateSubscriberAlert(params: {
       nextState: 'below',
       nextTier: null,
       notifiedPct: null,
+      nextAboveSinceAt: null,
     };
   }
 
   // subscriber.lastAlertState === 'above'
+  const aboveSinceMs = parseTimestampMs(subscriber.aboveSinceAt);
+  const lastNotifiedMs = parseTimestampMs(subscriber.lastNotifiedAt);
+  const existingAboveSinceIso =
+    aboveSinceMs !== null
+      ? new Date(aboveSinceMs).toISOString()
+      : lastNotifiedMs !== null
+        ? new Date(lastNotifiedMs).toISOString()
+        : null;
+
   if (currentTier === null || !primaryOpportunity) {
     return {
       shouldSend: true,
@@ -932,6 +997,7 @@ export function evaluateSubscriberAlert(params: {
       nextState: 'below',
       nextTier: null,
       notifiedPct: profitPct,
+      nextAboveSinceAt: null,
     };
   }
 
@@ -952,6 +1018,37 @@ export function evaluateSubscriberAlert(params: {
       nextState: 'above',
       nextTier: currentTier,
       notifiedPct: profitPct,
+      nextAboveSinceAt: existingAboveSinceIso ?? new Date(nowMs).toISOString(),
+    };
+  }
+
+  if (
+    lastNotifiedMs !== null &&
+    nowMs - lastNotifiedMs >= ALERT_REMINDER_INTERVAL_MS
+  ) {
+    const resolvedAboveSinceMs = aboveSinceMs ?? lastNotifiedMs;
+    const positiveDurationMs = Math.max(
+      nowMs - lastNotifiedMs,
+      nowMs - resolvedAboveSinceMs,
+    );
+    return {
+      shouldSend: true,
+      event: 'still_above',
+      message: formatWhatsappAlertMessage({
+        event: 'still_above',
+        opportunity: bestOpportunity,
+        nonP2pOpportunity: bestNonP2pOpportunity,
+        tierIndex: currentTier,
+        preferences: prefs,
+        nowMs,
+        pageUrl,
+        positiveDurationMs,
+      }),
+      nextState: 'above',
+      nextTier: previousTier,
+      notifiedPct: profitPct,
+      nextAboveSinceAt:
+        existingAboveSinceIso ?? new Date(lastNotifiedMs).toISOString(),
     };
   }
 
@@ -962,6 +1059,7 @@ export function evaluateSubscriberAlert(params: {
     nextState: 'above',
     nextTier: previousTier,
     notifiedPct: null,
+    nextAboveSinceAt: existingAboveSinceIso,
   };
 }
 

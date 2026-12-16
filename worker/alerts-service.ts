@@ -51,6 +51,7 @@ function sanitizeSubscriber(raw: unknown): WhatsappAlertSubscriber | null {
   const lastEvent =
     obj.lastEvent === 'crossed_above' ||
     obj.lastEvent === 'step_up' ||
+    obj.lastEvent === 'still_above' ||
     obj.lastEvent === 'dropped_below'
       ? obj.lastEvent
       : null;
@@ -81,6 +82,10 @@ function sanitizeSubscriber(raw: unknown): WhatsappAlertSubscriber | null {
         : null,
     lastEvent,
     lastError: typeof obj.lastError === 'string' ? obj.lastError : null,
+    aboveSinceAt:
+      typeof obj.aboveSinceAt === 'string' && obj.aboveSinceAt
+        ? obj.aboveSinceAt
+        : null,
   };
 }
 
@@ -255,6 +260,7 @@ export async function addAlertSubscriber(
     lastNotifiedPct: null,
     lastEvent: null,
     lastError: null,
+    aboveSinceAt: null,
   };
 
   let welcomeSent = false;
@@ -346,6 +352,7 @@ export async function updateAlertSubscriber(
     lastAlertState: shouldResetState ? 'below' : current.lastAlertState,
     lastAlertTier: shouldResetState ? null : current.lastAlertTier,
     lastError: reEnabled ? null : current.lastError,
+    aboveSinceAt: shouldResetState ? null : (current.aboveSinceAt ?? null),
   };
 
   const nextList = [...subscribers];
@@ -556,6 +563,7 @@ export async function dispatchWhatsappAlertsForSnapshot(
             ? decision.notifiedPct
             : null,
         lastError: null,
+        aboveSinceAt: decision.nextAboveSinceAt ?? null,
       };
     } else {
       errors += 1;
