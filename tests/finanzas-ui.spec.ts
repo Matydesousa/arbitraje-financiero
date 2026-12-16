@@ -2529,19 +2529,16 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
     'https://wa.me/34644433804?text=I%20allow%20callmebot%20to%20send%20me%20messages',
   );
 
-  // Adhiere número con reglas personalizadas
+  // Alta simple: las reglas personalizadas no están al registrar una nueva alerta
+  await expect(page.locator('#fin-wa-form .fin-wa-prefs-fieldset')).toHaveCount(
+    0,
+  );
+  await expect(page.locator('#fin-wa-base-pct')).toHaveCount(0);
+
+  // Adhiere número con alta directa (se crea con reglas por defecto)
   await page.locator('#fin-wa-label').fill('Matías');
   await page.locator('#fin-wa-phone').fill('+54 9 11 1234-5678');
   await page.locator('#fin-wa-apikey').fill('778899');
-  await page.locator('#fin-wa-mode-without-p2p').check();
-  await page.locator('#fin-wa-base-pct').fill('0,85');
-  await page.locator('#fin-wa-step-pct').fill('0,40');
-  await page.locator('#fin-wa-capital').fill('2.500.000');
-  await page.locator('#fin-wa-quiet-enabled').check();
-  await expect(page.locator('#fin-wa-quiet-range')).toBeVisible();
-  await page.locator('#fin-wa-quiet-start').fill('23:30');
-  await page.locator('#fin-wa-quiet-end').fill('07:30');
-  await page.locator('#fin-wa-use-platforms').check();
   await page.locator('#fin-wa-submit').click();
 
   await expect(page.locator('#fin-wa-feedback')).toContainText(
@@ -2550,16 +2547,12 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   expect(lastPostBody).toMatchObject({
     label: 'Matías',
     preferences: {
-      p2pMode: 'without_p2p',
-      baseProfitPct: 0.85,
-      stepProfitPct: 0.4,
-      capitalArs: 2_500_000,
-      quietHoursEnabled: true,
-      quietStartArt: '23:30',
-      quietEndArt: '07:30',
-      useMyPlatforms: true,
-      selectedBanks: ['brubank', 'banco-supervielle'],
-      selectedExchanges: null,
+      p2pMode: 'with_p2p',
+      baseProfitPct: 0.5,
+      stepProfitPct: 0.3,
+      capitalArs: 1_000_000,
+      quietHoursEnabled: false,
+      useMyPlatforms: false,
     },
   });
 
@@ -2568,22 +2561,23 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   await expect(item).toContainText('Matías (+5491 ••••5678)');
   await expect(item).toContainText('Key •••899');
   await expect(item).toContainText('Activa');
-  await expect(item).toContainText('Solo sin P2P');
-  await expect(item).toContainText('≥ +0,85 % (+0,40 %)');
-  await expect(item).toContainText('$ 2.500.000');
-  await expect(item).toContainText('Silencio 23:30–07:30 ART');
-  await expect(item).toContainText(
-    'Mis plataformas (2 bcos · Todas habilitadas)',
-  );
+  await expect(item).toContainText('Con P2P');
+  await expect(item).toContainText('≥ +0,50 % (+0,30 %)');
+  await expect(item).toContainText('$ 1.000.000');
   await expect(page.locator('#fin-wa-summary')).toContainText('1 activas');
 
-  // Editar reglas inline con Configurar
+  // Editar reglas personalizadas inline desde Configurar
   await item.getByRole('button', { name: 'Configurar' }).click();
   const editForm = item.locator('.fin-wa-edit-form');
   await expect(editForm).toBeVisible();
-  await editForm.locator('input[value="with_p2p"]').check();
-  await page.locator('#fin-wa-edit-base-wa-sub-1').fill('1,10');
-  await page.locator('#fin-wa-edit-capital-wa-sub-1').fill('3.000.000');
+  await editForm.locator('input[value="without_p2p"]').check();
+  await page.locator('#fin-wa-edit-base-wa-sub-1').fill('0,85');
+  await page.locator('#fin-wa-edit-step-wa-sub-1').fill('0,40');
+  await page.locator('#fin-wa-edit-capital-wa-sub-1').fill('2.500.000');
+  await editForm.locator('input[type="checkbox"]').first().check();
+  await page.locator('#fin-wa-edit-qstart-wa-sub-1').fill('23:30');
+  await page.locator('#fin-wa-edit-qend-wa-sub-1').fill('07:30');
+  await editForm.locator('input[type="checkbox"]').nth(1).check();
 
   // Cero overflow horizontal con el panel y el editor inline abiertos
   for (const width of [320, 390, 768, 1440]) {
@@ -2601,14 +2595,25 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   expect(lastPatchBody).toMatchObject({
     id: 'wa-sub-1',
     preferences: {
-      p2pMode: 'with_p2p',
-      baseProfitPct: 1.1,
-      capitalArs: 3_000_000,
+      p2pMode: 'without_p2p',
+      baseProfitPct: 0.85,
+      stepProfitPct: 0.4,
+      capitalArs: 2_500_000,
+      quietHoursEnabled: true,
+      quietStartArt: '23:30',
+      quietEndArt: '07:30',
+      useMyPlatforms: true,
+      selectedBanks: ['brubank', 'banco-supervielle'],
+      selectedExchanges: null,
     },
   });
-  await expect(item).toContainText('Con P2P');
-  await expect(item).toContainText('≥ +1,10 % (+0,40 %)');
-  await expect(item).toContainText('$ 3.000.000');
+  await expect(item).toContainText('Solo sin P2P');
+  await expect(item).toContainText('≥ +0,85 % (+0,40 %)');
+  await expect(item).toContainText('$ 2.500.000');
+  await expect(item).toContainText('Silencio 23:30–07:30 ART');
+  await expect(item).toContainText(
+    'Mis plataformas (2 bcos · Todas habilitadas)',
+  );
 
   // Probar
   await item.getByRole('button', { name: 'Probar' }).click();

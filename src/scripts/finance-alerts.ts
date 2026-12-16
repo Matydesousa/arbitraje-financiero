@@ -87,35 +87,6 @@ export function createWhatsappAlertsController(options: {
   const apiKeyInput = document.getElementById(
     'fin-wa-apikey',
   ) as HTMLInputElement | null;
-  const modeWithP2pRadio = document.getElementById(
-    'fin-wa-mode-with-p2p',
-  ) as HTMLInputElement | null;
-  const modeWithoutP2pRadio = document.getElementById(
-    'fin-wa-mode-without-p2p',
-  ) as HTMLInputElement | null;
-  const basePctInput = document.getElementById(
-    'fin-wa-base-pct',
-  ) as HTMLInputElement | null;
-  const stepPctInput = document.getElementById(
-    'fin-wa-step-pct',
-  ) as HTMLInputElement | null;
-  const capitalInput = document.getElementById(
-    'fin-wa-capital',
-  ) as HTMLInputElement | null;
-  const quietEnabledCheck = document.getElementById(
-    'fin-wa-quiet-enabled',
-  ) as HTMLInputElement | null;
-  const quietRangeEl = document.getElementById('fin-wa-quiet-range');
-  const quietStartInput = document.getElementById(
-    'fin-wa-quiet-start',
-  ) as HTMLInputElement | null;
-  const quietEndInput = document.getElementById(
-    'fin-wa-quiet-end',
-  ) as HTMLInputElement | null;
-  const usePlatformsCheck = document.getElementById(
-    'fin-wa-use-platforms',
-  ) as HTMLInputElement | null;
-  const platformsHintEl = document.getElementById('fin-wa-platforms-hint');
   const welcomeCheck = document.getElementById(
     'fin-wa-send-welcome',
   ) as HTMLInputElement | null;
@@ -180,58 +151,6 @@ export function createWhatsappAlertsController(options: {
         ? copy.allEnabled
         : `${selection.selectedExchanges.length} ${copy.waExchangesShort}`;
     return `${banksText} · ${exchText}`;
-  }
-
-  function updatePlatformsHint(): void {
-    if (!platformsHintEl) return;
-    const banksEmpty =
-      currentPlatforms.selectedBanks !== null &&
-      currentPlatforms.selectedBanks.length === 0;
-    const exchEmpty =
-      currentPlatforms.selectedExchanges !== null &&
-      currentPlatforms.selectedExchanges.length === 0;
-
-    if (banksEmpty || exchEmpty) {
-      platformsHintEl.textContent = copy.waPlatformsEmptyWarn;
-      platformsHintEl.dataset.tone = 'warning';
-      return;
-    }
-
-    delete platformsHintEl.dataset.tone;
-    if (
-      currentPlatforms.selectedBanks === null &&
-      currentPlatforms.selectedExchanges === null
-    ) {
-      platformsHintEl.textContent = copy.waPlatformsAllHint;
-      return;
-    }
-
-    platformsHintEl.textContent = `${copy.waPlatformsSelectedHintPrefix} ${describePlatformsSelection(currentPlatforms)}.`;
-  }
-
-  function syncQuietRangeVisibility(): void {
-    if (!quietEnabledCheck || !quietRangeEl) return;
-    const enabled = quietEnabledCheck.checked;
-    quietRangeEl.hidden = !enabled;
-    quietEnabledCheck.setAttribute('aria-expanded', enabled ? 'true' : 'false');
-  }
-
-  function resetCreatePreferencesInputs(): void {
-    const def = DEFAULT_WHATSAPP_ALERT_PREFERENCES;
-    if (modeWithP2pRadio) modeWithP2pRadio.checked = true;
-    if (modeWithoutP2pRadio) modeWithoutP2pRadio.checked = false;
-    if (basePctInput)
-      basePctInput.value = formatPctFieldValue(def.baseProfitPct);
-    if (stepPctInput)
-      stepPctInput.value = formatPctFieldValue(def.stepProfitPct);
-    if (capitalInput)
-      capitalInput.value = formatCapitalFieldValue(def.capitalArs);
-    if (quietEnabledCheck) quietEnabledCheck.checked = false;
-    if (quietStartInput) quietStartInput.value = def.quietStartArt;
-    if (quietEndInput) quietEndInput.value = def.quietEndArt;
-    if (usePlatformsCheck) usePlatformsCheck.checked = false;
-    syncQuietRangeVisibility();
-    updatePlatformsHint();
   }
 
   function updateSummary(): void {
@@ -795,24 +714,9 @@ export function createWhatsappAlertsController(options: {
     const apiKey = apiKeyInput.value.trim();
     const label = labelInput?.value.trim() ?? '';
     const sendWelcome = welcomeCheck?.checked ?? true;
-
-    const platformSnap = getSelectedPlatforms
-      ? getSelectedPlatforms()
-      : currentPlatforms;
-    currentPlatforms = platformSnap;
-
-    const preferences = parseAndValidatePreferences({
-      p2pMode: modeWithoutP2pRadio?.checked ? 'without_p2p' : 'with_p2p',
-      basePctEl: basePctInput,
-      stepPctEl: stepPctInput,
-      capitalEl: capitalInput,
-      quietEnabledEl: quietEnabledCheck,
-      quietStartEl: quietStartInput,
-      quietEndEl: quietEndInput,
-      usePlatformsEl: usePlatformsCheck,
-      platformSnapshot: platformSnap,
-    });
-    if (!preferences) return;
+    const preferences: WhatsappAlertPreferences = {
+      ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+    };
 
     submitBtn.disabled = true;
     submitBtn.textContent = copy.waSubscribingBtn;
@@ -855,7 +759,6 @@ export function createWhatsappAlertsController(options: {
       if (labelInput) labelInput.value = '';
       phoneInput.value = '';
       apiKeyInput.value = '';
-      resetCreatePreferencesInputs();
 
       if (sendWelcome && !payload.welcomeSent && payload.welcomeError) {
         setFeedback(
@@ -1036,32 +939,11 @@ export function createWhatsappAlertsController(options: {
         : null,
       enabledPlans: [...next.enabledPlans],
     };
-    updatePlatformsHint();
   }
 
-  for (const input of [
-    phoneInput,
-    apiKeyInput,
-    basePctInput,
-    stepPctInput,
-    capitalInput,
-    quietStartInput,
-    quietEndInput,
-  ]) {
+  for (const input of [phoneInput, apiKeyInput]) {
     input?.addEventListener('input', () => clearFieldInvalid(input));
   }
-
-  usePlatformsCheck?.addEventListener('change', () => {
-    clearFieldInvalid(usePlatformsCheck);
-    if (getSelectedPlatforms) {
-      syncCurrentPlatforms(getSelectedPlatforms());
-    }
-  });
-
-  quietEnabledCheck?.addEventListener('change', () => {
-    syncQuietRangeVisibility();
-    clearFieldInvalid(quietStartInput);
-  });
 
   detailsEl?.addEventListener('toggle', () => {
     if (detailsEl.open && !hasLoadedOnce && !isLoadingList) {
@@ -1087,8 +969,6 @@ export function createWhatsappAlertsController(options: {
     event.preventDefault();
     void handleSubscribe();
   });
-
-  resetCreatePreferencesInputs();
 
   return {
     refresh,
