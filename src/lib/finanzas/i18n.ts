@@ -281,7 +281,7 @@ export const finanzasCopy = {
       'cada banco, billetera o PSAV es sujeto obligado ante la UIF y puede solicitar documentación de origen de fondos incluso por debajo de $ 50 M si el volumen no coincide con tu perfil declarado.',
     guidePoint3Title: 'Primero rigen los pisos propios de cada app:',
     guidePoint3Body:
-      'varias billeteras y exchanges publican topes base menores a $ 50 M (indicados como (app) en el catálogo, p. ej. Fiwind, CryptoMKT, Takenos, Wallbit, GrabrFi, Vita Wallet, Peanut) hasta ampliar KYC.',
+      'varias entidades aplican topes operativos propios antes de llegar a $ 50 M/$ 100 M (indicados como (app) en el catálogo, p. ej. Balanz 2–4 compras USD/mes, Let’sBit básica US$ 1k / 3k USDT, ARQ 2.8k–15k USDC, Lemon 100 transf. CVU/mes, Fiwind, CryptoMKT, Takenos, Wallbit, GrabrFi, Vita Wallet, Peanut).',
     guidePoint4Title: 'Comprobantes e impuestos reales:',
     guidePoint4Body:
       'guardar boletos de compra/venta USD y cripto permite demostrar que la ganancia real es el spread y no el capital rotado. No pasar $ 50 M no exime Ganancias ni reemplaza consultar a un contador.',
@@ -630,7 +630,7 @@ export const finanzasCopy = {
       'every bank, wallet, or PSAV is an AML obliged entity (UIF) and may request source-of-funds proof even below ARS 50M when activity diverges from your declared profile.',
     guidePoint3Title: 'App-specific caps bind first:',
     guidePoint3Body:
-      'several wallets and exchanges publish base caps below ARS 50M (labeled (app) in the catalog, e.g. Fiwind, CryptoMKT, Takenos, Wallbit, GrabrFi, Vita Wallet, Peanut) until KYC limits are raised.',
+      'several entities enforce tighter operational caps before reaching ARS 50M/100M (labeled (app) in the catalog, e.g. Balanz 2–4 USD buys/mo, Let’sBit basic US$ 1k / 3k USDT, ARQ 2.8k–15k USDC, Lemon 100 CVU tx/mo, Fiwind, CryptoMKT, Takenos, Wallbit, GrabrFi, Vita Wallet, Peanut).',
     guidePoint4Title: 'Receipts and real taxes:',
     guidePoint4Body:
       'keeping USD FX and crypto trade receipts proves your real gain is the spread rather than rotated principal. Staying under ARS 50M does not waive taxes or replace a CPA.',

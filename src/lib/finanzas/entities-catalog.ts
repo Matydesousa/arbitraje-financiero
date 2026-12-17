@@ -290,8 +290,8 @@ function defaultLimits(
         'ATM limit depends on card/tier (adjustable in app); teller per compliance',
       ),
       transfers: documentedField(
-        uvaFloorArs,
-        uvaFloorEn,
+        `${uvaFloorArs}. Varios bancos tradicionales retienen preventivamente a partir de la 2ª transferencia USD en el mes hasta validar origen o motivo`,
+        `${uvaFloorEn}. Several traditional banks apply preventive holds starting on the 2nd USD transfer in a calendar month pending origin/purpose review`,
         'bcra_normative',
         dailyBankShortEs,
         dailyBankShortEn,
@@ -337,8 +337,8 @@ function defaultLimits(
         'Outgoing CVU/CBU per in-app daily transfer limit (expandable)',
       ),
       transfers: documentedField(
-        uvaFloorArs,
-        uvaFloorEn,
+        `${uvaFloorArs}. Varios bancos tradicionales retienen preventivamente a partir de la 2ª transferencia USD en el mes hasta validar origen o motivo`,
+        `${uvaFloorEn}. Several traditional banks apply preventive holds starting on the 2nd USD transfer in a calendar month pending origin/purpose review`,
         'bcra_normative',
         dailyBankShortEs,
         dailyBankShortEn,
@@ -490,6 +490,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['banco-nacion'],
+    customLimits: (uvaValue) => ({
+      transfers: documentedField(
+        `Piso BCRA: 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día ARS y US$ 12.500/día USD. Ampliable con anticipación vía Transferencia Inmediata Superior (TIS) en BNA+ o cajeros; múltiples transferencias USD en el mes pueden disparar validación preventiva.`,
+        `BCRA floor: 15,000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day ARS & US$ 12,500/day USD. Expandable in advance via Transferencia Inmediata Superior (TIS) in BNA+ or ATM; multiple USD wires in a month may trigger preventive review.`,
+        'docs',
+        bcraDailyFloorShortEs(uvaValue),
+        bcraDailyFloorShortEn(uvaValue),
+      ),
+    }),
   },
   {
     id: 'banco-provincia',
@@ -512,6 +521,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '08:00–20:00 ART (L–D)',
     comparadolarSlugs: ['banco-provincia'],
+    customLimits: (uvaValue) => ({
+      transfers: documentedField(
+        `En BIP rige piso BCRA (15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día ARS y US$ 12.500/día USD), ajustable y ampliable temporalmente desde Transferencias > Límites. En billetera Cuenta DNI aplican topes ligados a múltiplos de SMVM.`,
+        `In BIP, BCRA floor applies (15,000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day ARS & US$ 12,500/day USD), adjustable & temporarily expandable under Transfers > Limits. Cuenta DNI wallet applies SMVM-linked caps.`,
+        'docs',
+        bcraDailyFloorShortEs(uvaValue),
+        bcraDailyFloorShortEn(uvaValue),
+      ),
+    }),
   },
   {
     id: 'icbc',
@@ -536,6 +554,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['icbc'],
+    customLimits: (uvaValue) => ({
+      transfers: documentedField(
+        `Tope estándar US$ 12.500/día USD y topes dinámicos en ARS visibles en Online Banking; ampliable mediante la opción "Transferencias de alto monto" desde la plataforma digital.`,
+        `Standard US$ 12,500/day USD cap and dynamic ARS limits visible in Online Banking; expandable via the "High-amount transfers" option in digital banking.`,
+        'docs',
+        bcraDailyFloorShortEs(uvaValue),
+        bcraDailyFloorShortEn(uvaValue),
+      ),
+    }),
   },
   {
     id: 'brubank',
@@ -569,10 +596,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         bcraDailyFloorShortEs(uvaValue),
         bcraDailyFloorShortEn(uvaValue),
       ),
+      deposits: documentedField(
+        'Recepción de transferencias en ARS y USD sin límite de monto.',
+        'Incoming ARS and USD transfers have no fixed amount cap.',
+      ),
       transfers: documentedField(
-        `Mismo DNI sin límite de monto en ARS; terceros desde piso 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día y US$ 12.500/día (ampliable por soporte).`,
-        `Same-ID ARS transfers uncapped; third parties from 15,000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day and US$ 12,500/day floor (expandable via support).`,
+        `Entre cuentas propias (mismo DNI): sin límite de monto en ARS y USD. Terceros/otra entidad: piso BCRA 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día ARS y US$ 12.500/día USD (ampliable por soporte). Cuentas USD nuevas: espera obligatoria de 48 h hábiles para transferir USD saliente; si arroja "excediste tu límite", aguardar 24 h.`,
+        `Same-ID own-account transfers: uncapped in ARS and USD. Third parties/other banks: BCRA floor 15,000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day ARS & US$ 12,500/day USD (expandable via support). New USD accounts: mandatory 48 business-hour wait for outgoing USD wires; if "limit exceeded" appears, wait 24h.`,
         'bcra_normative',
+      ),
+      conversions: documentedField(
+        'Dólar oficial habilitado 06:00–00:00 ART (sin cepo de US$ 200; sujeto a perfil e ingresos). Dólar MEP: sin límite mensual de operaciones, monto mínimo US$ 50/op.',
+        'Official USD enabled 06:00–00:00 ART (no US$ 200 cap; subject to income profile). MEP USD: no monthly operation count cap, min US$ 50/tx.',
       ),
     }),
   },
@@ -608,6 +643,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         bcraDailyFloorShortEs(uvaValue),
         bcraDailyFloorShortEn(uvaValue),
       ),
+      transfers: documentedField(
+        `Transferencias locales hasta piso BCRA (15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día ARS y US$ 12.500/día USD). Mantenimiento nocturno diario 02:00–04:00 ART; no realiza transferencias USD al exterior.`,
+        `Local transfers follow BCRA floor (15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day ARS & US$ 12,500/day USD). Daily maintenance 02:00–04:00 ART; international USD wires not supported.`,
+        'bcra_normative',
+      ),
+      conversions: documentedField(
+        'Compra/venta de dólar oficial y MEP sujeta a mantenimiento diario 02:00–04:00 ART y normativa BCRA/CNV vigente.',
+        'Official and MEP USD trading subject to daily 02:00–04:00 ART maintenance and active BCRA/CNV rules.',
+      ),
     }),
   },
   {
@@ -633,6 +677,24 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '24/7 (no verif. nocturno)',
     comparadolarSlugs: ['cocos-bank', 'cocos'],
+    customLimits: (uvaValue) => ({
+      deposits: documentedField(
+        `Fondeo en ARS o USD exclusivamente desde cuentas bancarias de la misma titularidad (mismo CUIT); aplica el tope del banco emisor (piso BCRA 15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día ARS y US$ 12.500/día USD).`,
+        `ARS/USD deposits only from same-owner bank accounts (same CUIT); sending bank cap applies (BCRA floor 15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day ARS & US$ 12,500/day USD).`,
+      ),
+      withdrawals: documentedField(
+        'Sin monto máximo impuesto por Cocos para retirar USD o ARS a cuenta bancaria propia (mismo CUIT); verificar topes diarios/mensuales del banco receptor.',
+        'No maximum withdrawal cap imposed by Cocos to same-owner bank accounts (same CUIT); verify receiving bank daily/monthly caps.',
+      ),
+      transfers: documentedField(
+        'Solo hacia/desde cuentas bancarias de igual titularidad (mismo CUIT). Tarjeta Cocos limitada a US$ 4.000 cada 24 h móviles en consumos/pagos.',
+        'Same-CUIT bank accounts only. Cocos Card capped at US$ 4,000 per rolling 24h window for purchases/payments.',
+      ),
+      conversions: documentedField(
+        'Sin monto máximo o mínimo fijo predefinido por Cocos para compra de USD oficial o MEP (MEP 24/7); aplica restricción cruzada oficial ↔ MEP (90 días) y perfil inversor.',
+        'No fixed max/min amount set by Cocos for official or MEP USD (MEP 24/7); 90-day cross-restriction and investor profile apply.',
+      ),
+    }),
   },
   {
     id: 'banco-ciudad',
@@ -655,6 +717,15 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['banco-ciudad'],
+    customLimits: (uvaValue) => ({
+      transfers: documentedField(
+        `Alineado al piso BCRA (15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día ARS y US$ 12.500/día USD). Permite "Aumento de Límite Temporal" por 24 h desde Transferencias en App/Home Banking o cajero ("Transf. Montos superiores").`,
+        `Aligned with BCRA floor (15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day ARS & US$ 12,500/day USD). Supports 24h Temporary Limit Increase in App/Home Banking Transfers or ATM.`,
+        'docs',
+        bcraDailyFloorShortEs(uvaValue),
+        bcraDailyFloorShortEn(uvaValue),
+      ),
+    }),
   },
   {
     id: 'banco-hipotecario',
@@ -717,6 +788,23 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '10:00–15:00 ART',
     comparadolarSlugs: ['banco-del-sol'],
+    customLimits: {
+      daily: documentedField(
+        'Transferencias diarias en ARS según segmento: Classic hasta $ 33.000.000/día · Elite hasta $ 36.000.000/día · Elite Plus hasta $ 40.000.000/día. En dólares (USD): tope base BCRA de US$ 12.500/día (ampliable vía chat o WhatsApp).',
+        'Daily ARS transfers by tier: Classic up to ARS 33,000,000/day · Elite up to ARS 36,000,000/day · Elite Plus up to ARS 40,000,000/day. USD transfers follow US$ 12,500/day BCRA floor (expandable via in-app chat or WhatsApp).',
+        'docs',
+        '$ 33M–40M · US$ 12.5k',
+        'ARS 33M–40M · US$ 12.5k',
+      ),
+      transfers: documentedField(
+        'ARS diario: Classic $ 33 M · Elite $ 36 M · Elite Plus $ 40 M. USD diario: US$ 12.500/día (ampliable de forma temporal por chat en app o WhatsApp oficial).',
+        'Daily ARS: Classic ARS 33M · Elite ARS 36M · Elite Plus ARS 40M. Daily USD: US$ 12,500/day (temporarily expandable via in-app chat or official WhatsApp).',
+      ),
+      conversions: documentedField(
+        'Compra/venta de dólar oficial en horario cambiario 10:00–15:00 ART (sin cepo fijo de US$ 200; sujeta a perfil e ingresos declarados).',
+        'Official USD FX during 10:00–15:00 ART market hours (no US$ 200 cap; subject to declared income profile).',
+      ),
+    },
   },
   {
     id: 'bancor',
@@ -826,9 +914,9 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     commissionsEn:
       'Free account opening/maintenance; market fees and brokerage fee per instrument.',
     conditionsEs:
-      'Cuenta comitente regulada por CNV; fondeo desde cuentas propias.',
+      'Cuenta comitente regulada por CNV; fondeo desde cuentas propias. Compra de USD limitada a 2 operaciones/mes calendario (hasta 4 si total mensual ≤ US$ 10.000).',
     conditionsEn:
-      'CNV-regulated brokerage account; funding from same-owner bank accounts.',
+      'CNV-regulated brokerage account; funding from same-owner bank accounts. USD purchases limited to 2 operations/calendar month (up to 4 if monthly total ≤ US$ 10,000).',
     verificationEs:
       'DNI, selfie, test del inversor y declaración de origen de fondos.',
     verificationEn:
@@ -837,22 +925,39 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     hoursLabel: '10:00–17:00 ART',
     comparadolarSlugs: ['balanz'],
     customLimits: (uvaValue) => ({
-      daily: documentedField(
-        `Balanz no fija tope diario de recepción en cuenta comitente; el piso inicial de envío lo define tu banco de origen (mín. BCRA 15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día en ARS y US$ 12.500/día en USD desde cuenta propia). Este monto base se puede ampliar solicitando ampliación en tu banco y validando perfil inversor.`,
-        `Balanz sets no daily receiving cap on brokerage accounts; initial funding floor comes from your sending bank (BCRA min 15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day in ARS and US$ 12,500/day USD from own account). Expandable with bank notice & investor profile.`,
-        'docs',
-        uvaValue
-          ? `Piso banco (~${formatCompactArs(15_000 * uvaValue)})`
-          : 'Piso banco (15k UVAs)',
-        uvaValue
-          ? `Bank floor (~ARS ${((15_000 * uvaValue) / 1_000_000).toFixed(1)}M)`
-          : 'Bank floor (15k UVAs)',
+      perOperation: documentedField(
+        'Compra de dólares en mercado cambiario: monto máximo US$ 1.000.000 por transacción (sujeto al tope mensual de operaciones).',
+        'FX USD purchase: max US$ 1,000,000 per transaction (subject to monthly operation count cap).',
       ),
-      monthly: personalizedField(
-        'Sin tope mensual publicado por Balanz; sujeto a perfil patrimonial y DDJJ de origen de fondos (ampliable presentando respaldo de ingresos).',
-        'No fixed monthly cap published by Balanz; governed by investor profile and source-of-funds compliance (expandable with proof).',
-        'Ilimitado (s/perfil)',
-        'Unlimited (per profile)',
+      daily: documentedField(
+        `Compra de dólares: máximo diario US$ 1.000.000 por cliente. Recepción/fondeo desde banco propio sin tope fijo de Balanz (rige el piso del banco emisor: 15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día ARS y US$ 12.500/día USD).`,
+        `USD purchases: max US$ 1,000,000/day per client. Incoming same-owner bank funding has no Balanz cap (sending bank floor applies: 15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day ARS & US$ 12,500/day USD).`,
+        'docs',
+        'US$ 1 M/día · 2–4 ops/mes',
+        'US$ 1M/day · 2–4 tx/mo',
+      ),
+      monthly: documentedField(
+        'Compra de dólares por mes calendario: máximo 2 operaciones. Excepcionalmente hasta 4 operaciones/mes siempre que el total comprado en el mes no supere US$ 10.000 (para montos > US$ 10.000 rige el límite de 2 operaciones). Al exceder rechaza con error (-32).',
+        'USD purchases per calendar month: max 2 operations. Exceptionally up to 4 operations/month when cumulative monthly purchases stay ≤ US$ 10,000 (> US$ 10,000 remains capped at 2 ops). Exceeding returns error (-32).',
+        'docs',
+        '2–4 compras USD/mes',
+        '2–4 USD buys/mo',
+      ),
+      deposits: documentedField(
+        'Desde cuentas bancarias propias (mismo CUIT), sin tope propio de recepción en Balanz (sujeto a DDJJ de origen de fondos).',
+        'From same-CUIT bank accounts only, no Balanz receiving cap (subject to source-of-funds compliance).',
+      ),
+      withdrawals: documentedField(
+        'Hacia cuentas bancarias propias en ARS o USD (mismo CUIT), sin tope propio de Balanz (aplica límite de recepción del banco destino).',
+        'To same-CUIT ARS or USD bank accounts, no Balanz withdrawal cap (receiving bank limits apply).',
+      ),
+      transfers: documentedField(
+        'Solo entre cuentas propias declaradas (mismo CUIT); transferencias desde o hacia terceros no están habilitadas.',
+        'Only between declared same-CUIT own accounts; third-party transfers are not enabled.',
+      ),
+      conversions: documentedField(
+        'Compra USD oficial: máx. 2 ops/mes (o hasta 4 ops si ≤ US$ 10.000/mes), máx. US$ 1.000.000/día y US$ 1.000.000/tx; al exceder muestra error "Esta operación no ha podido realizarse. (-32)".',
+        'Official USD buy: max 2 tx/mo (up to 4 tx if ≤ US$ 10,000/mo), max US$ 1,000,000/day & per tx; excess fails with code (-32).',
       ),
     }),
   },
@@ -906,6 +1011,10 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'Ilimitado (s/perfil)',
         'Unlimited (per profile)',
       ),
+      conversions: documentedField(
+        'Dólar MEP sin límite de monto ni cantidad mensual en días hábiles bursátiles; aplica restricción cruzada de 90 días oficial ↔ MEP según normativa BCRA/CNV vigente.',
+        'MEP USD has no amount or monthly count cap on market business days; active 90-day cross-restriction between official and MEP applies.',
+      ),
     }),
   },
   {
@@ -952,6 +1061,22 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: false,
     hoursLabel: '07:00–17:00 ART',
     comparadolarSlugs: ['tiendadolar'],
+    customLimits: {
+      daily: personalizedField(
+        'Límite personalizado según perfil transaccional visible en pantalla de inicio (Portafolio) o Usuario > Configuración; ampliable presentando respaldo.',
+        'Personalized limit per transactional profile shown on home screen (Portafolio) or Usuario > Configuración; expandable with proof.',
+        'Según perfil (ver app)',
+        'Per profile (in-app)',
+      ),
+      deposits: documentedField(
+        'Fondeo mediante transferencia bancaria o DEBIN desde cuentas bancarias propias en ARS/USD (requiere caja de ahorro USD a tu nombre).',
+        'Funding via bank transfer or DEBIN from same-owner ARS/USD accounts (requires own USD savings account).',
+      ),
+      transfers: documentedField(
+        'Exclusivamente hacia/desde caja de ahorro en USD y ARS a nombre del mismo titular.',
+        'Exclusively to/from ARS and USD bank accounts held under the same owner.',
+      ),
+    },
   },
   {
     id: 'fiwind',
@@ -997,11 +1122,27 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'US$ 4,500 (base)',
       ),
       annual: documentedField(
-        'Base inicial (Nivel Gold): US$ 12.500/año equivalentes en operatoria fiat; ampliable según documentación en app > Límites.',
-        'Initial baseline (Gold tier): US$ 12,500/year equiv. in fiat trading; expandable via in-app Limits verification.',
+        'Base inicial (Nivel Gold): US$ 12.500/año equivalentes en operatoria fiat (se renueva 1° de enero); ampliable a Platinum (domicilio) o Black (ingresos) en app > Límites.',
+        'Initial baseline (Gold tier): US$ 12,500/year equiv. in fiat trading (resets Jan 1); expandable to Platinum (address) or Black (income) via Limits.',
         'docs',
         'US$ 12.500 (base)',
         'US$ 12,500 (base)',
+      ),
+      deposits: documentedField(
+        'Depósitos ARS y USD por CBU/CVU obligatoriamente desde cuenta propia; depósitos cripto on-chain sin tope y no consumen cupo fiat.',
+        'Local ARS & USD CBU/CVU deposits must come from same-owner accounts; on-chain crypto deposits are uncapped and do not use fiat quota.',
+      ),
+      withdrawals: documentedField(
+        'Retiros ARS/USD a cuenta bancaria propia y retiros cripto on-chain (solo fee de red; los retiros cripto puros no consumen cupo fiat).',
+        'ARS/USD withdrawals to own bank account and on-chain crypto withdrawals (network fee only; pure crypto withdrawals do not use fiat quota).',
+      ),
+      transfers: documentedField(
+        'Conversiones cripto-a-cripto y envíos internos no consumen el cupo mensual/anual; ACH/Wire internacional según habilitación.',
+        'Crypto-to-crypto swaps and internal transfers do not count toward the monthly/annual fiat quota; ACH/Wire per tier.',
+      ),
+      conversions: documentedField(
+        'Compras y ventas fiat ↔ cripto (ARS/USD ↔ USDT/USDC/BTC) consumen el cupo Gold (US$ 4.500/mes y US$ 12.500/año); revisión Black ~24 h hábiles.',
+        'Fiat ↔ crypto trades (ARS/USD ↔ USDT/USDC/BTC) consume Gold quota (US$ 4,500/mo & US$ 12,500/yr); Black review takes ~24 business hours.',
       ),
     },
   },
@@ -1042,11 +1183,27 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
           : '15k UVAs (BCRA)',
       ),
       monthly: documentedField(
-        'Hasta 100 transferencias bancarias CVU gratuitas por mes calendario (luego retiro único total o ampliación con Pack Business). Cupo en monto ampliable con documentación de ingresos.',
-        'Up to 100 free CVU bank transfers per calendar month ($lemontag uncapped). Amount cap expandable via KYC / income proof.',
+        'Hasta 100 transferencias bancarias CVU gratuitas por mes calendario (luego retiro único total o ampliación con Pack Business). Cupo en monto de compra/venta cripto se renueva el 1° de cada mes según nivel KYC.',
+        'Up to 100 free CVU bank transfers per calendar month ($lemontag uncapped). Monthly crypto buy/sell quotas reset on the 1st per KYC tier.',
         'docs',
         '100 transf. CVU/mes',
         '100 CVU tx/month',
+      ),
+      deposits: documentedField(
+        'Depósitos ARS por CVU $ 0. Recepción USD de terceros permitida hasta US$ 4.000 (> US$ 4.000 solo cuenta propia o empresa autorizada; mín. ACH US$ 5 / Wire US$ 100).',
+        'ARS CVU deposits free. Third-party USD deposits allowed up to US$ 4,000 (> US$ 4,000 requires own account or authorized business; min ACH US$ 5 / Wire US$ 100).',
+      ),
+      withdrawals: documentedField(
+        'Hasta 100 transferencias bancarias CVU salientes gratuitas por mes calendario; retiros cripto on-chain según fee de red.',
+        'Up to 100 free outgoing CVU bank transfers per calendar month; on-chain crypto withdrawals per network fee.',
+      ),
+      transfers: documentedField(
+        'Envíos por $lemontag entre usuarios sin tope ni costo ($ 0); CVU sujeto al piso BCRA (15.000 UVAs/día) y 100 transf./mes.',
+        '$lemontag internal transfers uncapped and free; CVU transfers subject to BCRA floor (15,000 UVAs/day) and 100 tx/month.',
+      ),
+      conversions: documentedField(
+        'Compra y venta cripto con ARS tienen cupos mensuales separados según nivel KYC (Nivel 1 estándar; ampliable en $lemontag > Límites) con renovación automática el 1° de cada mes.',
+        'ARS crypto buying and selling have separate monthly KYC quotas (expandable in $lemontag > Límites) resetting on the 1st of each month.',
       ),
     }),
   },
@@ -1071,26 +1228,46 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     comparadolarSlugs: ['belo'],
     criptoyaSlugs: ['belo'],
     customLimits: {
+      perOperation: documentedField(
+        'Cuenta receptora USD de terceros: hasta US$ 4.000/op; swaps, depósitos CBU y retiros cripto sujetos al tope diario estándar de US$ 5.000.',
+        'USD third-party receiving account: up to US$ 4,000/tx; swaps, CBU deposits, and crypto withdrawals follow the US$ 5,000 daily baseline.',
+      ),
       daily: documentedField(
-        'Base estándar: hasta US$ 5.000/día equivalentes en retiros, intercambios fiat/cripto y depósitos USD por CBU (depósito ARS desde $ 1 sin tope fijo inicial). Ampliable desde Perfil > Límites de cuenta.',
-        'Standard baseline: up to US$ 5,000/day equiv. for fiat/crypto swaps, withdrawals, and local CBU USD deposits. Expandable via Profile > Account limits.',
+        'Base estándar: hasta US$ 5.000/día equivalentes en retiros cripto, swaps y depósitos USD por CBU (reinicio diario 00:00 UTC = 21:00 ART; depósito ARS desde $ 1). Ampliable en Perfil > Límites de cuenta.',
+        'Standard baseline: up to US$ 5,000/day equiv. for crypto withdrawals, swaps, and local CBU USD deposits (resets 00:00 UTC = 21:00 ART). Expandable via Profile > Account limits.',
         'docs',
         'US$ 5.000 (base)',
         'US$ 5,000 (base)',
       ),
       monthly: documentedField(
-        'Base estándar: hasta US$ 100.000/mes en retiros a pesos/cripto (cuenta receptora USD terceros: base US$ 14.000/mes y US$ 4.000/op). Ampliable adjuntando comprobantes.',
-        'Standard baseline: up to US$ 100,000/month equiv. for local withdrawals (USD third-party receiving: US$ 14,000/mo, US$ 4,000/tx). Expandable with income docs.',
+        'Base estándar: hasta US$ 100.000/mes en retiros a wallets externas / pesos (cuenta receptora USD terceros: base US$ 14.000/mes y US$ 4.000/op). Ampliable adjuntando comprobantes.',
+        'Standard baseline: up to US$ 100,000/month equiv. for external crypto/local withdrawals (USD third-party receiving: US$ 14,000/mo, US$ 4,000/tx). Expandable with income docs.',
         'docs',
         'US$ 100.000 (base)',
         'US$ 100,000 (base)',
       ),
       annual: documentedField(
-        'Base anual estándar: US$ 100.000 equivalentes (ampliable con documentación de origen de fondos; tarjeta Mastercard US$ 5.000/mes y US$ 50.000/año).',
-        'Standard annual limit: US$ 100,000 equiv. (expandable with source-of-funds proof; card limit US$ 5,000/mo & US$ 50,000/yr).',
+        'Base anual estándar: US$ 100.000 equivalentes en retiros, swaps y depósitos CBU USD (tarjeta Mastercard US$ 5.000/mes y US$ 50.000/año; ampliable con origen de fondos).',
+        'Standard annual limit: US$ 100,000 equiv. for withdrawals, swaps, and CBU USD deposits (Mastercard US$ 5,000/mo & US$ 50,000/yr; expandable with proof).',
         'docs',
         'US$ 100.000 (base)',
         'US$ 100,000 (base)',
+      ),
+      deposits: documentedField(
+        'Depósito USD por CBU (Argentina): US$ 5.000/día y US$ 100.000/año. Depósito ARS desde $ 1. Cuenta USD terceros: US$ 4.000/op y US$ 14.000/mes.',
+        'Local CBU USD deposit: US$ 5,000/day & US$ 100,000/year. ARS deposit from ARS 1. Third-party USD receiving: US$ 4,000/tx & US$ 14,000/mo.',
+      ),
+      withdrawals: documentedField(
+        'Retiro cripto a wallets externas: 5.000 USDT/día (reinicio 21:00 ART), 100.000 USDT/mes y 100.000 USDT/año.',
+        'Crypto withdrawal to external wallets: 5,000 USDT/day (resets 00:00 UTC / 21:00 ART), 100,000 USDT/month & 100,000 USDT/year.',
+      ),
+      transfers: documentedField(
+        'Envíos on-chain imputan al cupo de 5.000 USDT/día (reinicio 21:00 ART); envíos internos por $belotag sin costo.',
+        'On-chain transfers count toward 5,000 USDT/day (resets 21:00 ART); internal $belotag transfers free.',
+      ),
+      conversions: documentedField(
+        'Intercambios / swaps fiat ↔ cripto: 5.000 USDT/día y 100.000 USDT/año (ampliable vía Perfil > Límites de cuenta).',
+        'Fiat ↔ crypto swaps: 5,000 USDT/day & 100,000 USDT/year (expandable via Profile > Account limits).',
       ),
     },
   },
@@ -1117,15 +1294,19 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     comparadolarSlugs: ['ripio'],
     criptoyaSlugs: ['ripio', 'ripioexchange'],
     customLimits: {
+      perOperation: documentedField(
+        'Retiro ARS mín. $ 1 (CBU) / $ 20 (CVU); compra/venta cripto mín. $ 1.000 ARS ($ 500 en secciones básicas); tarjeta hasta $ 500.000/op.',
+        'ARS withdrawal min ARS 1 (CBU) / ARS 20 (CVU); crypto buy/sell min ARS 1,000; card top-up up to ARS 500,000/tx.',
+      ),
       daily: documentedField(
-        'Hasta 50 retiros diarios por CBU/CVU y depósitos CBU/CVU desde $ 1 ARS (tarjeta hasta $ 500.000/op); el tope de monto diario se consulta y amplía en Perfil > Límites con documentación.',
-        'Up to 50 daily CBU/CVU withdrawals and bank deposits from ARS 1 (card up to ARS 500,000/tx); amount cap shown and expandable in Profile > Limits.',
+        'Hasta 50 retiros diarios por CBU/CVU y 50 operaciones diarias de compra/venta cripto; el tope de monto diario se consulta y amplía en Perfil > Límites con DDJJ Unificada.',
+        'Up to 50 daily CBU/CVU withdrawals and 50 daily crypto trades; daily amount ceiling shown and expandable in Profile > Limits.',
         'docs',
         '50 retiros CBU/día',
         '50 CBU tx/day',
       ),
       monthly: personalizedField(
-        'Sin tope mensual CBU predeterminado publicado (sujeto a perfil en Perfil > Límites; envíos Ripio Tag: 10/día y 30/mes; ampliable vía Soporte).',
+        'Sin tope mensual CBU predeterminado publicado (sujeto a perfil en Perfil > Límites; envíos Ripio Tag: 10/día y 30/mes; ampliable vía Soporte con DDJJ Unificada).',
         'No fixed CBU monthly ceiling published (governed by Profile > Limits; Ripio Tag: 10/day & 30/month; expandable via Support).',
         'Ilimitado CBU (s/KYC)',
         'Unlimited CBU (per KYC)',
@@ -1136,6 +1317,22 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'docs',
         '$ 15 M (tarjeta)',
         'ARS 15M (card)',
+      ),
+      deposits: documentedField(
+        'Depósitos CBU/CVU ARS sin comisión desde $ 1 ARS (sujeto a Perfil > Límites); tarjeta hasta $ 500.000/op y $ 15 M/año; recepción cripto on-chain $ 0.',
+        'ARS CBU/CVU deposits free from ARS 1 (per Profile > Limits); card up to ARS 500,000/tx & ARS 15M/yr; on-chain crypto deposits free.',
+      ),
+      withdrawals: documentedField(
+        'Hasta 50 retiros diarios ARS inmediatos a CBU/CVU propio o de tercero ($ 0, mín. $ 1/$ 20); retiros cripto solo gas fee de red.',
+        'Up to 50 daily free ARS withdrawals to own/third-party CBU/CVU (min ARS 1/20); crypto withdrawals pay network fee only.',
+      ),
+      transfers: documentedField(
+        'Envíos Ripio Tag: hasta 10/día y 30/mes ($ 0); transferencias cripto on-chain según tarifa de red.',
+        'Ripio Tag transfers: up to 10/day & 30/month ($ 0); on-chain transfers per network fee.',
+      ),
+      conversions: documentedField(
+        'Hasta 50 operaciones diarias compra/venta cripto (mín. $ 1.000 ARS); ampliable en Perfil > Límites con DDJJ y comprobantes de ingresos.',
+        'Up to 50 daily crypto buy/sell trades (min ARS 1,000); expandable in Profile > Limits with income proof.',
       ),
     },
   },
@@ -1162,18 +1359,39 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     comparadolarSlugs: ['letsbit'],
     criptoyaSlugs: ['letsbit'],
     customLimits: (uvaValue) => ({
-      daily: documentedField(
-        `Riel CVU/CBU alineado al piso BCRA (15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día); el tope inicial de cuenta nueva depende del KYC básico y se amplía presentando comprobantes de ingresos.`,
-        `CVU/CBU rail aligned with BCRA floor (15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day); initial cap depends on KYC and expands with income docs.`,
-        'docs',
-        'Piso CVU · base KYC',
-        'CVU floor · KYC base',
+      perOperation: documentedField(
+        'En cuenta básica: tope constatado de hasta US$ 1.000 en transferencias de dólares (USD) y hasta 3.000 USDT en transferencias cripto (ampliable completando KYC avanzado).',
+        'Basic account: verified cap of up to US$ 1,000 on USD transfers and up to 3,000 USDT on crypto transfers (expandable via advanced KYC).',
       ),
-      monthly: personalizedField(
-        'Tope mensual inicial acotado tras registro básico; ampliable en la app adjuntando recibo de sueldo, monotributo o DDJJ.',
-        'Initial monthly cap upon basic signup; expandable by submitting income or tax documentation.',
-        'Base KYC (ampliable)',
-        'KYC base (expandable)',
+      daily: documentedField(
+        `Cuenta básica: transferencia de dólares (USD) limitada a US$ 1.000 y transferencia cripto limitada a 3.000 USDT. En ARS por CVU/CBU rige piso BCRA de 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día; ampliable con comprobantes de ingresos en Perfil > Límites.`,
+        `Basic account: USD transfers capped at US$ 1,000 and crypto transfers capped at 3,000 USDT. ARS CVU/CBU follows BCRA 15,000 UVA floor${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day; expandable with income docs under Profile > Limits.`,
+        'docs',
+        'US$ 1k USD · 3k USDT (bás.)',
+        'US$ 1k USD · 3k USDT (basic)',
+      ),
+      monthly: documentedField(
+        'Cuenta básica acotada (US$ 1.000 en transferencias USD y 3.000 USDT en envíos cripto); ampliable en la app adjuntando recibo de sueldo, monotributo o DDJJ.',
+        'Basic account capped (US$ 1,000 USD transfers & 3,000 USDT crypto transfers); expandable in-app with income or tax documentation.',
+        'docs',
+        'Básica: US$ 1k / 3k USDT',
+        'Basic: US$ 1k / 3k USDT',
+      ),
+      deposits: documentedField(
+        'Depósitos ARS y USD por CBU/CVU desde cuentas de igual titularidad; en cuenta básica aplica restricción de US$ 1.000 en transferencias USD (ampliable por KYC).',
+        'ARS/USD CBU/CVU deposits from same-owner accounts only; basic tier restricts USD transfers to US$ 1,000 (expandable via KYC).',
+      ),
+      withdrawals: documentedField(
+        'Cuenta básica: retiro cripto on-chain hasta 3.000 USDT (sin comisión propia, solo fee de red) y retiro bancario USD hasta US$ 1.000; retiros ARS a cuenta propia.',
+        'Basic account: on-chain crypto withdrawal up to 3,000 USDT (network fee only) and bank USD withdrawal up to US$ 1,000; ARS withdrawals to own account.',
+      ),
+      transfers: documentedField(
+        'Cuenta básica: máximo US$ 1.000 en transferencias de dólares y máximo 3.000 USDT en transferencias cripto (ampliable presentando respaldo de ingresos).',
+        'Basic account: max US$ 1,000 on USD transfers and max 3,000 USDT on crypto transfers (expandable with proof of income).',
+      ),
+      conversions: personalizedField(
+        'Compra/venta ARS/USD ↔ cripto sujeta al cupo de tu nivel KYC; verificar límite disponible en Perfil > Límites antes de fondear.',
+        'ARS/USD ↔ crypto conversions subject to your active KYC tier quota; check available limit under Profile > Limits before funding.',
       ),
     }),
   },
@@ -1211,6 +1429,14 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'Base KYC (ampliable)',
         'KYC base (expandable)',
       ),
+      deposits: documentedField(
+        'Exclusivamente desde cuenta bancaria propia (mismo CUIT/CUIL) en ARS o USD; envíos de terceros son rechazados o retenidos para justificación.',
+        'Exclusively from same-CUIT/CUIL bank accounts in ARS or USD; third-party deposits are rejected or held for verification.',
+      ),
+      transfers: documentedField(
+        'Cuentas de origen y destino obligatoriamente a tu nombre (mismo CUIT); transferencias cripto sin tope fijo de red, sujetas a perfil UIF/CNV.',
+        'Origin and destination bank accounts must share your CUIT; crypto transfers have no network cap, subject to AML/CNV profile checks.',
+      ),
     }),
   },
   {
@@ -1243,10 +1469,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'KYC base (expandable)',
       ),
       monthly: personalizedField(
-        'Asignado según perfil KYC y origen de fondos; ampliable enviando recibos/facturación/DDJJ.',
-        'Assigned per KYC profile and source-of-funds compliance; expandable with income docs.',
+        'Asignado según perfil KYC y origen de fondos; ampliable enviando recibos/facturación/DDJJ a Soporte@decrypto.la.',
+        'Assigned per KYC profile and source-of-funds compliance; expandable with income docs via Soporte@decrypto.la.',
         'Base KYC (ampliable)',
         'KYC base (expandable)',
+      ),
+      deposits: documentedField(
+        'Solo cuentas bancarias en ARS y USD a nombre del mismo titular (mismo CUIT/CUIL); envíos de terceros son rechazados/retenidos.',
+        'Same-CUIT/CUIL ARS and USD bank accounts only; third-party transfers are rejected or held.',
+      ),
+      transfers: documentedField(
+        'Cuenta origen y destino estrictamente propias (mismo CUIT); envíos cripto sujetos a perfil KYC declarado.',
+        'Origin and destination bank accounts strictly same-owner; crypto transfers governed by declared KYC profile.',
       ),
     }),
   },
@@ -1318,6 +1552,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'Personalized per investor profile and income declaration at Cocos (expandable).',
         'Según perfil (ampliable)',
         'Per profile (expandable)',
+      ),
+      deposits: documentedField(
+        'Solo cuentas bancarias de igual titularidad (mismo CUIT) en ARS o USD; rige el tope del banco emisor.',
+        'Same-CUIT ARS or USD bank accounts only; sending bank limit applies.',
+      ),
+      withdrawals: documentedField(
+        'Sin monto máximo impuesto por Cocos para retirar a cuenta bancaria propia (mismo CUIT); verificar topes del banco receptor.',
+        'No maximum withdrawal cap set by Cocos to same-CUIT own bank accounts; verify receiving bank limits.',
+      ),
+      transfers: documentedField(
+        'Solo hacia/desde cuentas propias declaradas (mismo CUIT). Tarjeta Cocos: límite de US$ 4.000 cada 24 h.',
+        'Same-CUIT declared accounts only. Cocos Card capped at US$ 4,000 per 24h.',
       ),
     }),
   },
@@ -1531,11 +1777,19 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'Tiered KYC (L1→L2)',
       ),
       monthly: documentedField(
-        'Topes mensuales renovables el día 1 de cada mes según nivel (Cuenta > Límites de transacción); ampliable a Nivel 2 enviando domicilio e ingresos en bitso.com/upgrade-onboarding.',
-        'Monthly limits reset on the 1st by tier (Account > Transaction limits); expandable to Level 2 with address and income proof.',
+        'Topes mensuales renovables el día 1 de cada mes según nivel (Cuenta > Límites de transacción); alcanzar el tope frena depósitos/retiros externos pero permite seguir operando cripto interno. Upgrade Nivel 2 (DNI + domicilio) tarda hasta 72 h hábiles.',
+        'Monthly limits reset on the 1st by tier (Account > Transaction limits); hitting the cap pauses external fiat/crypto deposits/withdrawals without blocking internal swaps. Level 2 review takes up to 72 business hours.',
         'docs',
         'Escalonado KYC (N1→N2)',
         'Tiered KYC (L1→L2)',
+      ),
+      deposits: documentedField(
+        'Depósitos ARS por CVU $ 0 computan dentro del cupo mensual (Nivel 1 básico → Nivel 2 ampliado con DNI y comprobante de domicilio ≤ 3 meses).',
+        'Free ARS CVU deposits count toward monthly KYC tier cap (Level 1 basic → Level 2 with ID & ≤3-month address proof).',
+      ),
+      withdrawals: documentedField(
+        'Retiros ARS $ 0 computan al cupo mensual; al llegar al límite solo se pausan ingresos/egresos externos hasta el día 1 o upgrade en bitso.com/upgrade-onboarding.',
+        'Free ARS withdrawals count toward monthly cap; hitting it only pauses external transfers until the 1st or upgrade at bitso.com/upgrade-onboarding.',
       ),
     },
   },
@@ -1609,20 +1863,38 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     hoursLabel: '24/7',
     comparadolarSlugs: ['arq', 'dolarapp'],
     criptoyaSlugs: ['dolarapp'],
-    customLimits: {
-      daily: personalizedField(
-        'Límites escalonados según nivel KYC y respaldo de ingresos en la app (Perfil > Límites).',
-        'Tiered limits per KYC verification and income proof inside the app (Profile > Limits).',
-        'Según nivel KYC',
-        'Per KYC tier',
+    customLimits: (uvaValue) => ({
+      daily: documentedField(
+        `Opera dentro del cupo mensual por nivel KYC (Nivel 1: 2.800 USDC · Nivel 2: 15.000 USDC); en riel ARS local aplica piso BCRA de 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día + topes internos de la app en Perfil > Límites.`,
+        `Operates within monthly KYC quota (Level 1: 2,800 USDC · Level 2: 15,000 USDC); local ARS rails apply BCRA 15,000 UVA floor${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day + in-app Profile > Limits caps.`,
+        'docs',
+        'Cupo mes: 2.8k→15k USDC',
+        'Monthly: 2.8k→15k USDC',
       ),
-      monthly: personalizedField(
-        'Límites escalonados según nivel KYC y respaldo de ingresos en la app (Perfil > Límites).',
-        'Tiered limits per KYC verification and income proof inside the app (Profile > Limits).',
-        'Según nivel KYC',
-        'Per KYC tier',
+      monthly: documentedField(
+        'Nivel 1 (registro inicial): hasta 2.800 USDC/mes · Nivel 2 (KYC completo): hasta 15.000 USDC/mes · Nivel 3 (> 15.000 USDC/mes): requiere comprobantes de origen de fondos. Topes locales en ARS visibles en Perfil > Límites.',
+        'Level 1 (initial): up to 2,800 USDC/month · Level 2 (full KYC): up to 15,000 USDC/month · Level 3 (> 15,000 USDC/month): requires source-of-funds proof. ARS caps shown in Profile > Limits.',
+        'docs',
+        '2.800 → 15.000 USDC',
+        '2,800 → 15,000 USDC',
       ),
-    },
+      deposits: documentedField(
+        'Depósito ARS local ($ 0) desde cuenta propia; depósito cripto Polygon $ 0 y Tron/Ethereum 3 USDT/USDC; recepción USD EE. UU. 3 USDC.',
+        'Local ARS deposit ($ 0) from own account; crypto deposit Polygon $ 0 and Tron/Ethereum 3 USDT/USDC; US USD wire reception 3 USDC.',
+      ),
+      withdrawals: documentedField(
+        'Retiro ARS local ($ 0) a CBU/CVU propio dentro del cupo mensual del nivel KYC; no permite retirar USD directo a CBU local argentino.',
+        'Local ARS withdrawal ($ 0) to own CBU/CVU within monthly KYC quota; direct USD withdrawals to local Argentine CBU are not supported.',
+      ),
+      transfers: documentedField(
+        'Transferencias ARS sujetas al piso BCRA (15.000 UVAs/día) y cupo mensual de cuenta; sin riel CBU USD local.',
+        'ARS transfers subject to BCRA floor (15,000 UVAs/day) and monthly account cap; no local USD CBU rail.',
+      ),
+      conversions: documentedField(
+        'Conversiones USDC/USDT ↔ ARS computan dentro del límite mensual KYC (N1: 2.800 / N2: 15.000 USDC/mes; ampliable con respaldo en N3).',
+        'USDC/USDT ↔ ARS conversions count toward the monthly KYC limit (L1: 2,800 / L2: 15,000 USDC/mo; expandable with L3 income proof).',
+      ),
+    }),
   },
   {
     id: 'astropay',
@@ -1663,6 +1935,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'Dynamic limits per KYC tier and local AML controls; check active caps in app or support.',
         'Según nivel KYC',
         'Per KYC tier',
+      ),
+      withdrawals: documentedField(
+        'Retiro a banco o billetera en Argentina solo en ARS por CBU/CVU (no permite retirar USD directo a CBU local; exige convertir previamente a ARS).',
+        'Withdrawals to Argentine banks/wallets are ARS-only via CBU/CVU (direct USD wires to local CBU are not supported; must convert to ARS first).',
+      ),
+      transfers: documentedField(
+        'Sin riel CBU USD local en Argentina; transferencias locales en ARS sujetas al nivel KYC y controles UIF.',
+        'No local USD CBU rail in Argentina; local ARS transfers governed by KYC tier and AML controls.',
+      ),
+      conversions: personalizedField(
+        'Conversión ARS ↔ USD/USDT según nivel KYC y plan contratado (estándar o Plan Infinite).',
+        'ARS ↔ USD/USDT conversions per KYC tier and active subscription plan (standard or Infinite Plan).',
       ),
     },
   },
@@ -1798,16 +2082,16 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     sourceName: 'Buenbit · Centro de Ayuda y Límites',
     sourceUrl: 'https://buenbit.com/',
     sourceType: 'official_docs',
-    currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
+    currencies: ['ARS', 'USDT', 'USDC', 'BTC', 'ETH'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Spread incluido en cotización totalAsk/totalBid; envíos on-chain según red.',
+      'Spread incluido en cotización totalAsk/totalBid; depósitos cripto $ 0 y envíos on-chain según red.',
     commissionsEn:
-      'Spread built into totalAsk/totalBid; on-chain network fees on withdrawal.',
+      'Spread built into totalAsk/totalBid; crypto deposits $ 0 and on-chain withdrawal network fees apply.',
     conditionsEs:
-      'PSAV argentino con CVU/CBU en ARS y USD y operatoria 24/7 en stablecoins.',
+      'PSAV argentino con CVU/CBU en ARS y operatoria 24/7 en stablecoins. Discontinuó depósitos y retiros directos de USD bancarios / Dólar MEP (operatoria dólar vía stablecoins).',
     conditionsEn:
-      'Argentine VASP supporting ARS/USD rails and 24/7 stablecoin trading.',
+      'Argentine VASP with local ARS CVU/CBU rails and 24/7 stablecoin trading. Direct bank USD / MEP deposits and withdrawals were discontinued (USD value routed via stablecoins).',
     verificationEs:
       'DNI, selfie biométrica y justificación de ingresos para ampliar cupo inicial.',
     verificationEn:
@@ -1815,8 +2099,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     criptoyaSlugs: ['buenbit'],
     customLimits: (uvaValue) => ({
       daily: documentedField(
-        `Sin tope regulatorio BCRA en cripto y riel CVU/CBU local con piso BCRA de 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día. En cuentas recién creadas rige un tope operativo inicial acotado por UIF/compliance, ampliable adjuntando respaldo de ingresos.`,
-        `No fixed BCRA crypto cap and local CVU/CBU rail under BCRA 15,000 UVA${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day floor. New accounts start with a lower AML baseline expandable with income proof.`,
+        `Sin tope regulatorio BCRA en cripto y riel CVU/CBU ARS con piso BCRA de 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día. Discontinuó depósitos y retiros directos de USD bancarios. En cuentas nuevas rige tope inicial acotado por UIF/compliance, ampliable con respaldo de ingresos.`,
+        `No fixed BCRA crypto cap and local ARS CVU/CBU rail under BCRA 15,000 UVA${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/day floor. Direct bank USD deposits/withdrawals are discontinued. New accounts start with an AML baseline expandable with income proof.`,
         'docs',
         uvaValue
           ? `${formatCompactArs(15_000 * uvaValue)} · KYC`
@@ -1831,6 +2115,18 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         'docs',
         'Ilimitado (tras respaldo)',
         'Unlimited (with proof)',
+      ),
+      deposits: documentedField(
+        'Depósitos cripto on-chain $ 0 sin tope fijo; depósitos ARS por CVU/CBU según perfil. No admite depósitos bancarios directos en USD.',
+        'On-chain crypto deposits free without fixed cap; ARS CVU/CBU per profile. Direct bank USD deposits are not supported.',
+      ),
+      withdrawals: documentedField(
+        'Retiros ARS a CVU/CBU y retiros cripto on-chain (fee de red). No admite retiros bancarios directos en USD tradicional (solo vía cripto/stablecoins).',
+        'ARS CVU/CBU withdrawals and on-chain crypto withdrawals (network fee). Direct bank USD withdrawals are not supported (use stablecoins).',
+      ),
+      transfers: documentedField(
+        'Sin riel bancario USD directo; transferencias ARS locales y envíos cripto 24/7 según perfil.',
+        'No direct bank USD rail; local ARS and 24/7 on-chain transfers per profile.',
       ),
     }),
   },
@@ -3454,6 +3750,16 @@ export function filterEntities(
         entity.conditionsEn,
         entity.commissionsEs,
         entity.sourceName,
+        entity.limits.daily.valueEs,
+        entity.limits.daily.valueEn,
+        entity.limits.monthly.valueEs,
+        entity.limits.monthly.valueEn,
+        entity.limits.annual.valueEs,
+        entity.limits.perOperation.valueEs,
+        entity.limits.deposits.valueEs,
+        entity.limits.withdrawals.valueEs,
+        entity.limits.transfers.valueEs,
+        entity.limits.conversions.valueEs,
       ]
         .join(' ')
         .toLowerCase();
@@ -3465,6 +3771,10 @@ export function filterEntities(
 }
 
 const APP_MONTHLY_BELOW_ARCA_IDS = new Set([
+  'balanz',
+  'letsbit',
+  'dolarapp',
+  'lemoncash',
   'fiwind',
   'takenos',
   'wallbit',

@@ -873,14 +873,51 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
     tone: 'arca-50m',
   });
 
-  const balanzPrimary = resolvePrimaryRowLimits(
-    entities.find((e) => e.id === 'balanz')!,
-    'es',
-  );
+  const balanz = entities.find((e) => e.id === 'balanz')!;
+  const balanzPrimary = resolvePrimaryRowLimits(balanz, 'es');
   expect(balanzPrimary.monthly).toEqual({
-    text: '$ 100 M (ARCA)',
-    tone: 'arca-100m',
+    text: '2–4 compras USD/mes (app)',
+    tone: 'fixed',
   });
+  expect(balanz.limits.monthly.valueEs).toContain('4 operaciones');
+  expect(balanz.limits.monthly.valueEs).toContain('US$ 10.000');
+  expect(balanz.limits.daily.valueEs).toContain('1.000.000');
+  expect(balanz.limits.conversions.valueEs).toContain('-32');
+
+  const letsbit = entities.find((e) => e.id === 'letsbit')!;
+  expect(letsbit.limits.transfers.valueEs).toContain('US$ 1.000');
+  expect(letsbit.limits.transfers.valueEs).toContain('3.000 USDT');
+  expect(letsbit.limits.withdrawals.valueEs).toContain('3.000 USDT');
+  expect(resolvePrimaryRowLimits(letsbit, 'es').monthly).toEqual({
+    text: 'Básica: US$ 1k / 3k USDT (app)',
+    tone: 'fixed',
+  });
+
+  const dolarapp = entities.find((e) => e.id === 'dolarapp')!;
+  expect(dolarapp.limits.monthly.valueEs).toContain('2.800');
+  expect(dolarapp.limits.monthly.valueEs).toContain('15.000');
+  expect(resolvePrimaryRowLimits(dolarapp, 'es').monthly).toEqual({
+    text: '2.800 → 15.000 USDC (app)',
+    tone: 'fixed',
+  });
+
+  const lemoncash = entities.find((e) => e.id === 'lemoncash')!;
+  expect(resolvePrimaryRowLimits(lemoncash, 'es').monthly).toEqual({
+    text: '100 transf. CVU/mes (app)',
+    tone: 'fixed',
+  });
+  expect(lemoncash.limits.deposits.valueEs).toContain('4.000');
+
+  const bancodelsol = entities.find((e) => e.id === 'banco-del-sol')!;
+  expect(bancodelsol.limits.daily.valueEs).toContain('33.000.000');
+  expect(bancodelsol.limits.daily.valueEs).toContain('40.000.000');
+
+  const buenbit = entities.find((e) => e.id === 'buenbit')!;
+  expect(buenbit.limits.deposits.valueEs).toContain('No admite depósitos');
+  expect(buenbit.limits.withdrawals.valueEs).toContain('No admite retiros');
+
+  expect(brubank.limits.transfers.valueEs).toContain('48 h hábiles');
+  expect(brubank.limits.conversions.valueEs).toContain('US$ 50');
 
   const fiwindPrimary = resolvePrimaryRowLimits(fiwind, 'es');
   expect(fiwindPrimary.monthly).toEqual({
@@ -896,6 +933,8 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
     tone: 'arca-50m',
   });
   expect(beloPrimary.annual?.text).toContain('US$ 100.000');
+  expect(belo.limits.withdrawals.valueEs).toContain('5.000 USDT/día');
+  expect(belo.limits.withdrawals.valueEs).toContain('21:00 ART');
 
   const krakenPrimary = resolvePrimaryRowLimits(
     entities.find((e) => e.id === 'kraken')!,
@@ -932,6 +971,14 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
 
   const searchOffshore = filterEntities(entities, { query: 'Exterior' });
   expect(searchOffshore.some((e) => e.id === 'kraken')).toBe(true);
+
+  const searchLetsbitLimit = filterEntities(entities, { query: '3.000 USDT' });
+  expect(searchLetsbitLimit.some((e) => e.id === 'letsbit')).toBe(true);
+
+  const searchBalanzLimit = filterEntities(entities, {
+    query: '4 operaciones',
+  });
+  expect(searchBalanzLimit.some((e) => e.id === 'balanz')).toBe(true);
 });
 
 test('logos de entidades: ninguna entidad curada queda sin logo HTTPS, incluye dolarapp y fallback por dominio', () => {
@@ -965,7 +1012,7 @@ test('logos de entidades: ninguna entidad curada queda sin logo HTTPS, incluye d
   expect(dolarApp).toBeDefined();
   expect(dolarApp?.name).toBe('ARQ (DolarApp)');
   expect(dolarApp?.arcaReporting.scope).toBe('local_rail_50m');
-  expect(dolarApp?.limits.monthly.status).toBe('personalized');
+  expect(dolarApp?.limits.monthly.status).toBe('documented');
   expect(dolarApp?.officialUrl).toBe('https://arqfinance.com/');
   expect(dolarApp?.logoUrl).toBe(
     'https://api.argentinadatos.com/static/logos/dolarapp.png',
