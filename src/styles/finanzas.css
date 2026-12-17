@@ -2584,6 +2584,13 @@
   gap: 8px;
 }
 
+.fin-wa-guide[hidden],
+.fin-wa-form-grid[hidden],
+.fin-wa-green-fields[hidden],
+#fin-wa-green-groups-wrap[hidden] {
+  display: none;
+}
+
 .fin-wa-guide-title {
   margin: 0;
   font-size: 0.8125rem;
@@ -2645,8 +2652,43 @@
   gap: 12px;
 }
 
-.fin-wa-form-grid .fin-field {
+.fin-wa-form-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fin-wa-form-grid .fin-field,
+.fin-wa-green-chat-row .fin-field {
   min-width: 0;
+}
+
+.fin-wa-green-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fin-wa-green-chat-row {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fin-wa-green-chat-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.fin-wa-green-chat-input-row .fin-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.fin-select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .fin-wa-prefs-fieldset {

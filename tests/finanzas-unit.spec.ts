@@ -57,16 +57,25 @@ import {
   ALERT_REMINDER_INTERVAL_MS,
   DEFAULT_FINANZAS_PAGE_URL,
   DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  GREEN_API_DEFAULT_URL,
   buildCallMeBotUrl,
+  buildGreenApiGetContactsUrl,
+  buildGreenApiSendMessageUrl,
   computeProfitTier,
   evaluateSubscriberAlert,
   haveAlertEvaluationRulesChanged,
   isCallMeBotResponseOk,
+  isGreenApiResponseOk,
   isWithinQuietHoursArt,
   maskApiKey,
+  maskGreenApiTarget,
   maskWhatsappPhone,
   normalizeAlertPreferences,
   normalizeCallMeBotApiKey,
+  normalizeGreenApiChatId,
+  normalizeGreenApiInstanceId,
+  normalizeGreenApiToken,
+  normalizeGreenApiUrl,
   normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
   selectBestAlertOpportunities,
@@ -86,6 +95,7 @@ import {
   deleteAlertSubscriber,
   dispatchWhatsappAlertsForSnapshot,
   getWhatsappAlertsPayload,
+  listGreenApiGroups,
   sendTestAlertToSubscriber,
   updateAlertSubscriber,
 } from '../worker/alerts-service';
@@ -3744,4 +3754,253 @@ test('alertas WhatsApp: recordatorio horario (still_above) mientras sigue positi
   expect(afterReminder.subscribers[0].lastNotifiedAt).toBe(
     new Date(t0 + 65 * minMs).toISOString(),
   );
+});
+
+test('Green-API: validadores, anti-SSRF, enmascarado y parser de respuesta', () => {
+  expect(normalizeGreenApiUrl()).toBe(GREEN_API_DEFAULT_URL);
+  expect(normalizeGreenApiUrl('   ')).toBe(GREEN_API_DEFAULT_URL);
+  expect(normalizeGreenApiUrl('https://7103.api.greenapi.com/extra')).toBe(
+    'https://7103.api.greenapi.com',
+  );
+  expect(normalizeGreenApiUrl('7103.api.green-api.com')).toBe(
+    'https://7103.api.green-api.com',
+  );
+  // Anti-SSRF: rechaza dominios ajenos, http inseguro, puertos o credenciales
+  expect(normalizeGreenApiUrl('http://api.green-api.com')).toBeNull();
+  expect(normalizeGreenApiUrl('https://169.254.169.254/latest')).toBeNull();
+  expect(normalizeGreenApiUrl('https://evil.example')).toBeNull();
+  expect(normalizeGreenApiUrl('https://api.green-api.com:8443')).toBeNull();
+  expect(
+    normalizeGreenApiUrl('https://user:pass@api.green-api.com'),
+  ).toBeNull();
+
+  expect(normalizeGreenApiInstanceId(' 1101234567 ')).toBe('1101234567');
+  expect(normalizeGreenApiInstanceId('12a')).toBeNull();
+  expect(normalizeGreenApiToken('abc123def456ghi789jkl012')).toBe(
+    'abc123def456ghi789jkl012',
+  );
+  expect(normalizeGreenApiToken('corto')).toBeNull();
+
+  expect(normalizeGreenApiChatId('+54 9 11 5555-1234')).toBe(
+    '5491155551234@c.us',
+  );
+  expect(normalizeGreenApiChatId('5491155551234@C.US')).toBe(
+    '5491155551234@c.us',
+  );
+  expect(normalizeGreenApiChatId('120363352639283697@G.US')).toBe(
+    '120363352639283697@g.us',
+  );
+  expect(normalizeGreenApiChatId('invalid@g.us')).toBeNull();
+
+  expect(maskGreenApiTarget('120363352639283697@g.us')).toBe('Grupo ••••3697');
+  expect(maskGreenApiTarget('5491155551234@c.us')).toBe('+5491 ••••1234');
+
+  expect(
+    buildGreenApiSendMessageUrl(
+      'https://api.green-api.com',
+      '1101234567',
+      'tokenSecreto123456',
+    ),
+  ).toBe(
+    'https://api.green-api.com/waInstance1101234567/sendMessage/tokenSecreto123456',
+  );
+  expect(
+    buildGreenApiGetContactsUrl(
+      'https://api.green-api.com',
+      '1101234567',
+      'tokenSecreto123456',
+      true,
+    ),
+  ).toBe(
+    'https://api.green-api.com/waInstance1101234567/getContacts/tokenSecreto123456?group=true',
+  );
+
+  expect(isGreenApiResponseOk(200, '{"idMessage":"BAE5F4886F6F2D05"}').ok).toBe(
+    true,
+  );
+  expect(isGreenApiResponseOk(401, '{"message":"Unauthorized"}').ok).toBe(
+    false,
+  );
+  const quotaRes = isGreenApiResponseOk(466, '{}');
+  expect(quotaRes.ok).toBe(false);
+  expect(quotaRes.error).toContain('3 chats');
+
+  const pubGreen = toPublicAlertSubscriber({
+    id: 'g-1',
+    label: 'Grupo familia',
+    provider: 'green_api',
+    phone: '120363352639283697@g.us',
+    apiKey: 'secret_token_987654321',
+    greenApiUrl: 'https://api.green-api.com',
+    greenApiInstanceId: '1101234567',
+    enabled: true,
+    createdAt: '2026-12-17T12:00:00.000Z',
+    lastAlertState: 'below',
+    lastAlertTier: null,
+    lastNotifiedAt: null,
+    lastNotifiedPct: null,
+    lastEvent: null,
+    lastError: null,
+  });
+  expect(pubGreen.provider).toBe('green_api');
+  expect(pubGreen.isGroupChat).toBe(true);
+  expect(pubGreen.greenApiInstanceId).toBe('1101234567');
+  expect(pubGreen.maskedPhone).toBe('Grupo ••••3697');
+  expect(pubGreen.maskedApiKey).toBe('•••321');
+});
+
+test('alertas WhatsApp worker service: Green-API grupo + listGreenApiGroups + convivencia con CallMeBot', async () => {
+  const kv = createFakeKv();
+  const env: WorkerEnv = {
+    FINANZAS_HISTORY: kv,
+    ASSETS: { fetch: async () => new Response('ok') },
+  };
+  const nowMs = Date.parse('2026-12-17T15:00:00.000Z');
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? init.body : undefined;
+    calls.push({ url, method, body });
+
+    if (url.includes('/getContacts/')) {
+      return new Response(
+        JSON.stringify([
+          { id: '5491112345678@c.us', name: 'Contacto', type: 'user' },
+          {
+            id: '120363352639283697@g.us',
+            name: 'Arbitraje Equipo',
+            type: 'group',
+          },
+          { id: '120363000000000111@g.us', name: '', type: 'group' },
+        ]),
+        { status: 200 },
+      );
+    }
+
+    if (url.includes('/sendMessage/')) {
+      return new Response(JSON.stringify({ idMessage: 'GREEN-MSG-1' }), {
+        status: 200,
+      });
+    }
+
+    return new Response('Message queued', { status: 200 });
+  };
+
+  // Buscar grupos en Green-API filtra @c.us y deja solo @g.us ordenados
+  const groupsRes = await listGreenApiGroups(
+    {
+      apiUrl: 'https://7103.api.greenapi.com',
+      instanceId: '1101234567',
+      token: 'tokenLargoDePrueba123456',
+    },
+    { fetchImpl: mockFetch },
+  );
+  expect(groupsRes.ok).toBe(true);
+  if (!groupsRes.ok) return;
+  expect(groupsRes.chats).toEqual([
+    { id: '120363352639283697@g.us', name: 'Arbitraje Equipo', isGroup: true },
+    { id: '120363000000000111@g.us', name: 'Grupo ••••0111', isGroup: true },
+  ]);
+
+  // Alta CallMeBot
+  const cmbAdd = await addAlertSubscriber(
+    env,
+    {
+      provider: 'callmebot',
+      phone: '+54 9 11 4444-5555',
+      apiKey: '654321',
+      label: 'Matías CMB',
+    },
+    { fetchImpl: mockFetch, nowMs },
+  );
+  expect(cmbAdd.ok).toBe(true);
+
+  // Alta Green-API a grupo con bienvenida POST JSON
+  const greenAdd = await addAlertSubscriber(
+    env,
+    {
+      provider: 'green_api',
+      greenApiUrl: 'https://7103.api.greenapi.com',
+      greenApiInstanceId: '1101234567',
+      phone: '120363352639283697@g.us',
+      apiKey: 'tokenLargoDePrueba123456',
+      label: 'Arbitraje Equipo',
+    },
+    { fetchImpl: mockFetch, nowMs },
+  );
+  expect(greenAdd.ok).toBe(true);
+  if (!greenAdd.ok) return;
+  expect(greenAdd.welcomeSent).toBe(true);
+  expect(greenAdd.subscriber.provider).toBe('green_api');
+  expect(greenAdd.subscriber.isGroupChat).toBe(true);
+  expect(greenAdd.subscriber.maskedPhone).toBe('Grupo ••••3697');
+
+  const greenWelcomeCall = calls[calls.length - 1];
+  expect(greenWelcomeCall.method).toBe('POST');
+  expect(greenWelcomeCall.url).toBe(
+    'https://7103.api.greenapi.com/waInstance1101234567/sendMessage/tokenLargoDePrueba123456',
+  );
+  expect(JSON.parse(greenWelcomeCall.body ?? '{}')).toMatchObject({
+    chatId: '120363352639283697@g.us',
+  });
+
+  // Despacho a ambos proveedores en paralelo
+  const snap: MarketSnapshot = {
+    fetchedAt: new Date(nowMs).toISOString(),
+    capitalArs: 1_000_000,
+    volumeUsdt: 625,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [makeBank({ slug: 'brubank', name: 'Brubank', ask: 1600 })],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.0,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: [
+      makeCrypto({
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        totalBid: 1616, // +1,00 %
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    usdtFees: {
+      fiwind: { TON: { withdraw: 0, time: Math.floor(nowMs / 1000) } },
+      satoshitango: { TON: { withdraw: 0, time: Math.floor(nowMs / 1000) } },
+    },
+    opportunities: [],
+  };
+
+  calls.length = 0;
+  const dispatched = await dispatchWhatsappAlertsForSnapshot(env, snap, {
+    fetchImpl: mockFetch,
+    nowMs: nowMs + 60_000,
+  });
+  expect(dispatched).toEqual({ checked: 2, sent: 2, errors: 0 });
+  expect(
+    calls.some((c) => c.method === 'GET' && c.url.includes('callmebot')),
+  ).toBe(true);
+  const greenDispatch = calls.find(
+    (c) => c.method === 'POST' && c.url.includes('/sendMessage/'),
+  );
+  expect(greenDispatch).toBeDefined();
+  expect(JSON.parse(greenDispatch!.body ?? '{}').message).toContain('+1,00 %');
+
+  // Prueba manual sobre Green-API
+  const testRes = await sendTestAlertToSubscriber(env, greenAdd.subscriber.id, {
+    fetchImpl: mockFetch,
+  });
+  expect(testRes.ok).toBe(true);
 });

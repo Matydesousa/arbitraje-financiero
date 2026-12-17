@@ -5,6 +5,8 @@ import {
   CALLMEBOT_ACTIVATION_PHRASE,
   CALLMEBOT_SETUP_URL,
   CALLMEBOT_WHATSAPP_ACTIVATE_URL,
+  GREEN_API_CONSOLE_URL,
+  GREEN_API_DEFAULT_URL,
 } from '../lib/finanzas/alerts';
 import { getFinanzasCopy } from '../lib/finanzas/i18n';
 
@@ -229,7 +231,32 @@ const t = getFinanzasCopy(locale);
           <div class="fin-wa-body">
             <p class="fin-wa-rule-note">{t.waAlertsRuleNote}</p>
 
-            <div class="fin-wa-guide">
+            <fieldset class="fin-wa-radio-fieldset fin-wa-provider-fieldset">
+              <legend>{t.waProviderLabel}</legend>
+              <div class="fin-wa-radio-row">
+                <label class="fin-wa-radio-option">
+                  <input
+                    id="fin-wa-provider-callmebot"
+                    type="radio"
+                    name="wa-provider"
+                    value="callmebot"
+                    checked
+                  />
+                  <span>{t.waProviderCallMeBot}</span>
+                </label>
+                <label class="fin-wa-radio-option">
+                  <input
+                    id="fin-wa-provider-greenapi"
+                    type="radio"
+                    name="wa-provider"
+                    value="green_api"
+                  />
+                  <span>{t.waProviderGreenApi}</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <div id="fin-wa-guide-callmebot" class="fin-wa-guide">
               <p class="fin-wa-guide-title">{t.waSetupTitle}</p>
               <ol class="fin-wa-steps">
                 <li>
@@ -270,25 +297,49 @@ const t = getFinanzasCopy(locale);
               </ol>
             </div>
 
+            <div id="fin-wa-guide-greenapi" class="fin-wa-guide" hidden>
+              <p class="fin-wa-guide-title">{t.waGreenSetupTitle}</p>
+              <ol class="fin-wa-steps">
+                <li>
+                  <span>{t.waGreenStep1OpenPrefix} </span>
+                  <a
+                    id="fin-wa-open-greenapi"
+                    href={GREEN_API_CONSOLE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="fin-ext-link"
+                  >
+                    {t.waGreenStep1OpenBtn}
+                  </a>
+                </li>
+                <li>{t.waGreenStep2}</li>
+                <li>{t.waGreenStep3}</li>
+              </ol>
+            </div>
+
             <form
               id="fin-wa-form"
               class="fin-wa-form"
               aria-label={t.waSubscribeBtn}
               novalidate
             >
-              <div class="fin-wa-form-grid">
-                <div class="fin-field">
-                  <label for="fin-wa-label">{t.waLabelInput}</label>
-                  <input
-                    id="fin-wa-label"
-                    name="label"
-                    type="text"
-                    class="fin-input"
-                    maxlength="40"
-                    placeholder={t.waLabelPlaceholder}
-                    autocomplete="off"
-                  />
-                </div>
+              <div class="fin-field">
+                <label for="fin-wa-label">{t.waLabelInput}</label>
+                <input
+                  id="fin-wa-label"
+                  name="label"
+                  type="text"
+                  class="fin-input"
+                  maxlength="40"
+                  placeholder={t.waLabelPlaceholder}
+                  autocomplete="off"
+                />
+              </div>
+
+              <div
+                id="fin-wa-callmebot-fields"
+                class="fin-wa-form-grid fin-wa-form-grid-2"
+              >
                 <div class="fin-field">
                   <label for="fin-wa-phone">{t.waPhoneInput}</label>
                   <input
@@ -300,7 +351,6 @@ const t = getFinanzasCopy(locale);
                     placeholder={t.waPhonePlaceholder}
                     autocomplete="tel"
                     aria-describedby="fin-wa-phone-hint"
-                    required
                   />
                   <small id="fin-wa-phone-hint" class="fin-field-hint">
                     {t.waPhoneHint}
@@ -319,8 +369,99 @@ const t = getFinanzasCopy(locale);
                     autocorrect="off"
                     autocapitalize="none"
                     spellcheck="false"
-                    required
                   />
+                </div>
+              </div>
+
+              <div
+                id="fin-wa-greenapi-fields"
+                class="fin-wa-green-fields"
+                hidden
+              >
+                <div class="fin-wa-form-grid">
+                  <div class="fin-field">
+                    <label for="fin-wa-green-url">{t.waGreenUrlInput}</label>
+                    <input
+                      id="fin-wa-green-url"
+                      name="greenApiUrl"
+                      type="url"
+                      class="fin-input fin-num"
+                      value={GREEN_API_DEFAULT_URL}
+                      placeholder={t.waGreenUrlPlaceholder}
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                  </div>
+                  <div class="fin-field">
+                    <label for="fin-wa-green-instance">
+                      {t.waGreenInstanceInput}
+                    </label>
+                    <input
+                      id="fin-wa-green-instance"
+                      name="greenApiInstanceId"
+                      type="text"
+                      inputmode="numeric"
+                      class="fin-input fin-num"
+                      maxlength="20"
+                      placeholder={t.waGreenInstancePlaceholder}
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="fin-field">
+                    <label for="fin-wa-green-token">
+                      {t.waGreenTokenInput}
+                    </label>
+                    <input
+                      id="fin-wa-green-token"
+                      name="greenApiToken"
+                      type="text"
+                      class="fin-input fin-num"
+                      maxlength="128"
+                      placeholder={t.waGreenTokenPlaceholder}
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                  </div>
+                </div>
+
+                <div class="fin-wa-green-chat-row">
+                  <div class="fin-field fin-wa-green-chat-field">
+                    <label for="fin-wa-green-chat">{t.waGreenChatInput}</label>
+                    <div class="fin-wa-green-chat-input-row">
+                      <input
+                        id="fin-wa-green-chat"
+                        name="greenChatId"
+                        type="text"
+                        class="fin-input fin-num"
+                        maxlength="64"
+                        placeholder={t.waGreenChatPlaceholder}
+                        autocomplete="off"
+                        aria-describedby="fin-wa-green-chat-hint"
+                      />
+                      <button
+                        id="fin-wa-green-fetch-groups"
+                        type="button"
+                        class="fin-btn fin-btn-sm"
+                      >
+                        {t.waGreenFetchGroupsBtn}
+                      </button>
+                    </div>
+                    <small id="fin-wa-green-chat-hint" class="fin-field-hint">
+                      {t.waGreenChatHint}
+                    </small>
+                  </div>
+
+                  <div id="fin-wa-green-groups-wrap" class="fin-field" hidden>
+                    <select
+                      id="fin-wa-green-groups-select"
+                      class="fin-input fin-select"
+                      aria-label={t.waGreenSelectGroupOption}
+                    ></select>
+                  </div>
                 </div>
               </div>
 

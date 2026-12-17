@@ -509,6 +509,14 @@ export interface HotEntitiesRankingResult {
 
 /* ---------------- ALERTAS POR WHATSAPP ---------------- */
 
+export type WhatsappAlertProvider = 'callmebot' | 'green_api';
+
+export interface GreenApiChatItem {
+  id: string;
+  name: string;
+  isGroup: boolean;
+}
+
 export type WhatsappAlertState = 'below' | 'above';
 
 export type WhatsappAlertEventType =
@@ -533,8 +541,11 @@ export interface WhatsappAlertPreferences {
 export interface WhatsappAlertSubscriber {
   id: string;
   label: string;
+  provider?: WhatsappAlertProvider;
   phone: string;
   apiKey: string;
+  greenApiUrl?: string | null;
+  greenApiInstanceId?: string | null;
   enabled: boolean;
   createdAt: string;
   preferences?: WhatsappAlertPreferences;
@@ -550,6 +561,9 @@ export interface WhatsappAlertSubscriber {
 export interface WhatsappAlertPublicSubscriber {
   id: string;
   label: string;
+  provider?: WhatsappAlertProvider;
+  isGroupChat?: boolean;
+  greenApiInstanceId?: string | null;
   maskedPhone: string;
   maskedApiKey: string;
   enabled: boolean;

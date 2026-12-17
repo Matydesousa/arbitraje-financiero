@@ -53,6 +53,8 @@ export const CALLMEBOT_BOT_PHONE_DIGITS = '34644433804';
 export const CALLMEBOT_WHATSAPP_ACTIVATE_URL = `https://wa.me/${CALLMEBOT_BOT_PHONE_DIGITS}?text=${encodeURIComponent(
   CALLMEBOT_ACTIVATION_PHRASE,
 )}`;
+export const GREEN_API_CONSOLE_URL = 'https://console.green-api.com/';
+export const GREEN_API_DEFAULT_URL = 'https://api.green-api.com';
 export const DEFAULT_FINANZAS_PAGE_URL =
   'https://arbitraje-financiero.matydesousa.workers.dev/finanzas/';
 
@@ -127,6 +129,160 @@ export function maskApiKey(apiKey: string): string {
   const clean = apiKey.trim();
   if (clean.length <= 3) return '•••';
   return `•••${clean.slice(-3)}`;
+}
+
+const GREEN_API_HOSTNAME_PATTERN = /^(?:[a-z0-9-]+\.)?api\.green-?api\.com$/i;
+
+export function normalizeGreenApiUrl(raw?: string | null): string | null {
+  if (raw === undefined || raw === null) return GREEN_API_DEFAULT_URL;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return GREEN_API_DEFAULT_URL;
+
+  const withScheme = /^[a-z]+:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.port
+    ) {
+      return null;
+    }
+    if (!GREEN_API_HOSTNAME_PATTERN.test(parsed.hostname)) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeGreenApiInstanceId(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^\d{4,20}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function normalizeGreenApiToken(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function isGreenApiGroupChatId(chatId: string): boolean {
+  return /@g\.us$/i.test(chatId.trim());
+}
+
+export function normalizeGreenApiChatId(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (/@g\.us$/i.test(trimmed)) {
+    const normalized = trimmed.toLowerCase();
+    return /^[0-9-]{8,40}@g\.us$/.test(normalized) ? normalized : null;
+  }
+
+  if (/@c\.us$/i.test(trimmed)) {
+    const prefix = trimmed.replace(/@c\.us$/i, '');
+    const digits = normalizeWhatsappPhone(prefix);
+    return digits ? `${digits}@c.us` : null;
+  }
+
+  const digits = normalizeWhatsappPhone(trimmed);
+  return digits ? `${digits}@c.us` : null;
+}
+
+export function maskGreenApiTarget(chatId: string): string {
+  const clean = chatId.trim();
+  if (isGreenApiGroupChatId(clean)) {
+    const rawPrefix = clean.replace(/@g\.us$/i, '').replace(/\D/g, '');
+    const suffix = rawPrefix.slice(-4) || '••••';
+    return `Grupo ••••${suffix}`;
+  }
+  const phonePrefix = clean.replace(/@c\.us$/i, '');
+  return maskWhatsappPhone(phonePrefix);
+}
+
+export function buildGreenApiSendMessageUrl(
+  apiUrl: string,
+  instanceId: string,
+  token: string,
+): string {
+  return `${apiUrl}/waInstance${encodeURIComponent(instanceId)}/sendMessage/${encodeURIComponent(token)}`;
+}
+
+export function buildGreenApiGetContactsUrl(
+  apiUrl: string,
+  instanceId: string,
+  token: string,
+  groupsOnly = true,
+): string {
+  const base = `${apiUrl}/waInstance${encodeURIComponent(instanceId)}/getContacts/${encodeURIComponent(token)}`;
+  return groupsOnly ? `${base}?group=true` : base;
+}
+
+export function isGreenApiResponseOk(
+  status: number,
+  bodyText: string,
+): { ok: boolean; error?: string } {
+  let parsed: {
+    idMessage?: unknown;
+    message?: unknown;
+    error?: unknown;
+  } | null = null;
+  try {
+    parsed = JSON.parse(bodyText) as {
+      idMessage?: unknown;
+      message?: unknown;
+      error?: unknown;
+    };
+  } catch {
+    parsed = null;
+  }
+
+  if (status === 401 || status === 403) {
+    return {
+      ok: false,
+      error: 'Credenciales de Green-API inválidas (revisá idInstance y token).',
+    };
+  }
+
+  if (status === 466) {
+    return {
+      ok: false,
+      error:
+        'Green-API Developer superó el tope mensual de 3 chats permitidos.',
+    };
+  }
+
+  if (
+    status >= 200 &&
+    status < 300 &&
+    typeof parsed?.idMessage === 'string' &&
+    parsed.idMessage.trim().length > 0
+  ) {
+    return { ok: true };
+  }
+
+  const detail =
+    (typeof parsed?.message === 'string' && parsed.message.trim()) ||
+    (typeof parsed?.error === 'string' && parsed.error.trim()) ||
+    bodyText
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  return {
+    ok: false,
+    error: (detail || `HTTP ${status}`).slice(0, 140),
+  };
 }
 
 export function normalizeArtTime(raw: unknown): string | null {
@@ -502,10 +658,20 @@ export function isWithinQuietHoursArt(
 export function toPublicAlertSubscriber(
   subscriber: WhatsappAlertSubscriber,
 ): WhatsappAlertPublicSubscriber {
+  const provider =
+    subscriber.provider === 'green_api' ? 'green_api' : 'callmebot';
+  const isGreen = provider === 'green_api';
   return {
     id: subscriber.id,
     label: subscriber.label,
-    maskedPhone: maskWhatsappPhone(subscriber.phone),
+    provider,
+    isGroupChat: isGreen ? isGreenApiGroupChatId(subscriber.phone) : false,
+    greenApiInstanceId: isGreen
+      ? (subscriber.greenApiInstanceId ?? null)
+      : null,
+    maskedPhone: isGreen
+      ? maskGreenApiTarget(subscriber.phone)
+      : maskWhatsappPhone(subscriber.phone),
     maskedApiKey: maskApiKey(subscriber.apiKey),
     enabled: subscriber.enabled,
     createdAt: subscriber.createdAt,

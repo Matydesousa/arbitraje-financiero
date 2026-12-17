@@ -12,8 +12,10 @@ import {
 } from '../lib/finanzas/format';
 import { getFinanzasCopy } from '../lib/finanzas/i18n';
 import type {
+  GreenApiChatItem,
   WhatsappAlertP2pMode,
   WhatsappAlertPreferences,
+  WhatsappAlertProvider,
   WhatsappAlertPublicSubscriber,
   WhatsappAlertsListResponse,
 } from '../lib/finanzas/types';
@@ -81,12 +83,41 @@ export function createWhatsappAlertsController(options: {
   const labelInput = document.getElementById(
     'fin-wa-label',
   ) as HTMLInputElement | null;
+  const providerCallMeBotRadio = document.getElementById(
+    'fin-wa-provider-callmebot',
+  ) as HTMLInputElement | null;
+  const providerGreenApiRadio = document.getElementById(
+    'fin-wa-provider-greenapi',
+  ) as HTMLInputElement | null;
+  const guideCallMeBotEl = document.getElementById('fin-wa-guide-callmebot');
+  const guideGreenApiEl = document.getElementById('fin-wa-guide-greenapi');
+  const callMeBotFieldsEl = document.getElementById('fin-wa-callmebot-fields');
+  const greenApiFieldsEl = document.getElementById('fin-wa-greenapi-fields');
   const phoneInput = document.getElementById(
     'fin-wa-phone',
   ) as HTMLInputElement | null;
   const apiKeyInput = document.getElementById(
     'fin-wa-apikey',
   ) as HTMLInputElement | null;
+  const greenUrlInput = document.getElementById(
+    'fin-wa-green-url',
+  ) as HTMLInputElement | null;
+  const greenInstanceInput = document.getElementById(
+    'fin-wa-green-instance',
+  ) as HTMLInputElement | null;
+  const greenTokenInput = document.getElementById(
+    'fin-wa-green-token',
+  ) as HTMLInputElement | null;
+  const greenChatInput = document.getElementById(
+    'fin-wa-green-chat',
+  ) as HTMLInputElement | null;
+  const greenFetchGroupsBtn = document.getElementById(
+    'fin-wa-green-fetch-groups',
+  ) as HTMLButtonElement | null;
+  const greenGroupsWrapEl = document.getElementById('fin-wa-green-groups-wrap');
+  const greenGroupsSelect = document.getElementById(
+    'fin-wa-green-groups-select',
+  ) as HTMLSelectElement | null;
   const welcomeCheck = document.getElementById(
     'fin-wa-send-welcome',
   ) as HTMLInputElement | null;
@@ -608,9 +639,21 @@ export function createWhatsappAlertsController(options: {
         ? `${sub.label} (${sub.maskedPhone})`
         : sub.maskedPhone;
       head.appendChild(el('strong', 'fin-wa-item-title', titleText));
-      head.appendChild(
-        el('span', 'fin-wa-item-key fin-num', `Key ${sub.maskedApiKey}`),
-      );
+      if (sub.provider === 'green_api') {
+        const providerBadge = el('span', 'fin-badge', copy.waGreenBadge);
+        providerBadge.dataset.tone = 'accent';
+        head.appendChild(providerBadge);
+        if (sub.isGroupChat) {
+          const groupBadge = el('span', 'fin-badge', copy.waGroupBadge);
+          groupBadge.dataset.tone = 'neutral';
+          head.appendChild(groupBadge);
+        }
+      }
+      const keyPrefix =
+        sub.provider === 'green_api' && sub.greenApiInstanceId
+          ? `#${sub.greenApiInstanceId} · ${sub.maskedApiKey}`
+          : `Key ${sub.maskedApiKey}`;
+      head.appendChild(el('span', 'fin-wa-item-key fin-num', keyPrefix));
 
       const badge = el(
         'span',
@@ -708,15 +751,113 @@ export function createWhatsappAlertsController(options: {
     }
   }
 
+  function getSelectedProvider(): WhatsappAlertProvider {
+    return providerGreenApiRadio?.checked ? 'green_api' : 'callmebot';
+  }
+
+  function syncProviderUi(): void {
+    const isGreen = getSelectedProvider() === 'green_api';
+    if (guideCallMeBotEl) guideCallMeBotEl.hidden = isGreen;
+    if (guideGreenApiEl) guideGreenApiEl.hidden = !isGreen;
+    if (callMeBotFieldsEl) callMeBotFieldsEl.hidden = isGreen;
+    if (greenApiFieldsEl) greenApiFieldsEl.hidden = !isGreen;
+    setFeedback(null);
+  }
+
+  async function handleFetchGreenGroups(): Promise<void> {
+    if (!greenFetchGroupsBtn || !greenInstanceInput || !greenTokenInput) return;
+    const apiUrl = greenUrlInput?.value.trim() || undefined;
+    const instanceId = greenInstanceInput.value.trim();
+    const token = greenTokenInput.value.trim();
+
+    greenFetchGroupsBtn.disabled = true;
+    greenFetchGroupsBtn.textContent = copy.waGreenFetchingGroupsBtn;
+    setFeedback(null);
+
+    try {
+      const response = await fetch('/api/finanzas/alerts/green-api/chats', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ apiUrl, instanceId, token }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        chats?: GreenApiChatItem[];
+      };
+
+      if (!response.ok || !payload.ok || !Array.isArray(payload.chats)) {
+        setFeedback(payload.error || copy.waLoadError, 'negative');
+        return;
+      }
+
+      if (greenGroupsSelect && greenGroupsWrapEl) {
+        greenGroupsSelect.replaceChildren();
+        const placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = copy.waGreenSelectGroupOption;
+        greenGroupsSelect.appendChild(placeholderOpt);
+
+        for (const chat of payload.chats) {
+          const opt = document.createElement('option');
+          opt.value = chat.id;
+          opt.textContent = chat.name;
+          opt.dataset.groupName = chat.name;
+          greenGroupsSelect.appendChild(opt);
+        }
+        greenGroupsWrapEl.hidden = payload.chats.length === 0;
+      }
+
+      if (payload.chats.length === 0) {
+        setFeedback(copy.waGreenNoGroupsFound, 'warning');
+      } else {
+        setFeedback(
+          `${payload.chats.length} ${copy.waGreenGroupsFoundSuffix}`,
+          'positive',
+        );
+      }
+    } catch {
+      setFeedback(copy.waLoadError, 'negative');
+    } finally {
+      greenFetchGroupsBtn.disabled = false;
+      greenFetchGroupsBtn.textContent = copy.waGreenFetchGroupsBtn;
+    }
+  }
+
   async function handleSubscribe(): Promise<void> {
-    if (!phoneInput || !apiKeyInput || !submitBtn) return;
-    const phone = phoneInput.value.trim();
-    const apiKey = apiKeyInput.value.trim();
+    if (!submitBtn) return;
+    const provider = getSelectedProvider();
     const label = labelInput?.value.trim() ?? '';
     const sendWelcome = welcomeCheck?.checked ?? true;
     const preferences: WhatsappAlertPreferences = {
       ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
     };
+
+    const requestBody =
+      provider === 'green_api'
+        ? {
+            provider: 'green_api' as const,
+            greenApiUrl: greenUrlInput?.value.trim() || undefined,
+            greenApiInstanceId: greenInstanceInput?.value.trim() ?? '',
+            phone: greenChatInput?.value.trim() ?? '',
+            apiKey: greenTokenInput?.value.trim() ?? '',
+            label,
+            sendWelcome,
+            preferences,
+          }
+        : {
+            provider: 'callmebot' as const,
+            phone: phoneInput?.value.trim() ?? '',
+            apiKey: apiKeyInput?.value.trim() ?? '',
+            label,
+            sendWelcome,
+            preferences,
+          };
 
     submitBtn.disabled = true;
     submitBtn.textContent = copy.waSubscribingBtn;
@@ -730,13 +871,7 @@ export function createWhatsappAlertsController(options: {
           'content-type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify({
-          phone,
-          apiKey,
-          label,
-          sendWelcome,
-          preferences,
-        }),
+        body: JSON.stringify(requestBody),
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
@@ -757,8 +892,14 @@ export function createWhatsappAlertsController(options: {
       renderList();
 
       if (labelInput) labelInput.value = '';
-      phoneInput.value = '';
-      apiKeyInput.value = '';
+      if (provider === 'green_api') {
+        if (greenChatInput) greenChatInput.value = '';
+        if (greenGroupsSelect) greenGroupsSelect.value = '';
+        if (greenGroupsWrapEl) greenGroupsWrapEl.hidden = true;
+      } else {
+        if (phoneInput) phoneInput.value = '';
+        if (apiKeyInput) apiKeyInput.value = '';
+      }
 
       if (sendWelcome && !payload.welcomeSent && payload.welcomeError) {
         setFeedback(
@@ -941,9 +1082,39 @@ export function createWhatsappAlertsController(options: {
     };
   }
 
-  for (const input of [phoneInput, apiKeyInput]) {
+  for (const input of [
+    phoneInput,
+    apiKeyInput,
+    greenUrlInput,
+    greenInstanceInput,
+    greenTokenInput,
+    greenChatInput,
+  ]) {
     input?.addEventListener('input', () => clearFieldInvalid(input));
   }
+
+  for (const radio of [providerCallMeBotRadio, providerGreenApiRadio]) {
+    radio?.addEventListener('change', () => syncProviderUi());
+  }
+
+  greenFetchGroupsBtn?.addEventListener('click', () => {
+    void handleFetchGreenGroups();
+  });
+
+  greenGroupsSelect?.addEventListener('change', () => {
+    const selectedId = greenGroupsSelect.value;
+    if (!selectedId) return;
+    if (greenChatInput) {
+      greenChatInput.value = selectedId;
+      clearFieldInvalid(greenChatInput);
+    }
+    const chosenOpt = greenGroupsSelect.selectedOptions[0] as
+      HTMLOptionElement | undefined;
+    const groupName = chosenOpt?.dataset.groupName ?? '';
+    if (labelInput && !labelInput.value.trim() && groupName) {
+      labelInput.value = groupName.slice(0, 40);
+    }
+  });
 
   detailsEl?.addEventListener('toggle', () => {
     if (detailsEl.open && !hasLoadedOnce && !isLoadingList) {

@@ -9,6 +9,7 @@ import {
   deleteAlertSubscriber,
   dispatchWhatsappAlertsForSnapshot,
   getWhatsappAlertsPayload,
+  listGreenApiGroups,
   sendTestAlertToSubscriber,
   updateAlertSubscriber,
 } from './alerts-service';
@@ -304,8 +305,15 @@ const handler: WorkerHandler = {
 
       if (request.method === 'POST') {
         const result = await addAlertSubscriber(env, {
+          provider: body.provider === 'green_api' ? 'green_api' : 'callmebot',
           phone: typeof body.phone === 'string' ? body.phone : '',
           apiKey: typeof body.apiKey === 'string' ? body.apiKey : '',
+          greenApiUrl:
+            typeof body.greenApiUrl === 'string' ? body.greenApiUrl : undefined,
+          greenApiInstanceId:
+            typeof body.greenApiInstanceId === 'string'
+              ? body.greenApiInstanceId
+              : undefined,
           label: typeof body.label === 'string' ? body.label : undefined,
           sendWelcome:
             typeof body.sendWelcome === 'boolean' ? body.sendWelcome : true,
@@ -339,6 +347,38 @@ const handler: WorkerHandler = {
         return jsonResponse({ error: deleted.error }, deleted.status);
       }
       return jsonResponse({ ok: true, id }, 200);
+    }
+
+    if (pathname === '/api/finanzas/alerts/green-api/chats') {
+      if (request.method !== 'POST') {
+        return jsonResponse({ error: 'Método no permitido' }, 405, {
+          Allow: 'POST',
+        });
+      }
+      const session = await authenticateRequest(request, env);
+      if (!session.valid) {
+        return jsonResponse({ error: 'No autorizado' }, 401);
+      }
+      if (!isSameOriginRequest(request)) {
+        return jsonResponse({ error: 'Origen no permitido' }, 403);
+      }
+
+      let body: Record<string, unknown> = {};
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Cuerpo JSON inválido' }, 400);
+      }
+
+      const result = await listGreenApiGroups({
+        apiUrl: typeof body.apiUrl === 'string' ? body.apiUrl : undefined,
+        instanceId: typeof body.instanceId === 'string' ? body.instanceId : '',
+        token: typeof body.token === 'string' ? body.token : '',
+      });
+      if (!result.ok) {
+        return jsonResponse({ error: result.error }, result.status);
+      }
+      return jsonResponse(result, 200);
     }
 
     if (pathname === '/api/finanzas/alerts/test') {
