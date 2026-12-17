@@ -509,7 +509,7 @@ export interface HotEntitiesRankingResult {
 
 /* ---------------- ALERTAS POR WHATSAPP ---------------- */
 
-export type WhatsappAlertProvider = 'callmebot' | 'green_api';
+export type WhatsappAlertProvider = 'green_api';
 
 export interface GreenApiChatItem {
   id: string;
@@ -587,7 +587,6 @@ export interface WhatsappAlertsConfigInfo {
   reminderIntervalMinutes?: number;
   maxSubscribers: number;
   setupGuideUrl: string;
-  activationMessage: string;
 }
 
 export interface WhatsappAlertsListResponse {

@@ -2,9 +2,6 @@
 import type { Locale } from '../lib/routes';
 import FinanceLayout from '../layouts/FinanceLayout.astro';
 import {
-  CALLMEBOT_ACTIVATION_PHRASE,
-  CALLMEBOT_SETUP_URL,
-  CALLMEBOT_WHATSAPP_ACTIVATE_URL,
   GREEN_API_CONSOLE_URL,
   GREEN_API_DEFAULT_URL,
 } from '../lib/finanzas/alerts';
@@ -231,73 +228,7 @@ const t = getFinanzasCopy(locale);
           <div class="fin-wa-body">
             <p class="fin-wa-rule-note">{t.waAlertsRuleNote}</p>
 
-            <fieldset class="fin-wa-radio-fieldset fin-wa-provider-fieldset">
-              <legend>{t.waProviderLabel}</legend>
-              <div class="fin-wa-radio-row">
-                <label class="fin-wa-radio-option">
-                  <input
-                    id="fin-wa-provider-callmebot"
-                    type="radio"
-                    name="wa-provider"
-                    value="callmebot"
-                    checked
-                  />
-                  <span>{t.waProviderCallMeBot}</span>
-                </label>
-                <label class="fin-wa-radio-option">
-                  <input
-                    id="fin-wa-provider-greenapi"
-                    type="radio"
-                    name="wa-provider"
-                    value="green_api"
-                  />
-                  <span>{t.waProviderGreenApi}</span>
-                </label>
-              </div>
-            </fieldset>
-
-            <div id="fin-wa-guide-callmebot" class="fin-wa-guide">
-              <p class="fin-wa-guide-title">{t.waSetupTitle}</p>
-              <ol class="fin-wa-steps">
-                <li>
-                  <span>{t.waSetupStep1}</span>
-                  <div class="fin-wa-step-actions">
-                    <a
-                      id="fin-wa-open-chat"
-                      href={CALLMEBOT_WHATSAPP_ACTIVATE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="fin-btn fin-btn-primary fin-btn-sm fin-wa-activate-link"
-                    >
-                      {t.waOpenWhatsappBtn}
-                    </a>
-                    <a
-                      href={CALLMEBOT_SETUP_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="fin-ext-link fin-wa-fallback-link"
-                    >
-                      {t.waSetupFallbackLabel}
-                    </a>
-                  </div>
-                </li>
-                <li class="fin-wa-phrase-row">
-                  <span>{t.waSetupStep2}</span>
-                  <code class="fin-wa-code">{CALLMEBOT_ACTIVATION_PHRASE}</code>
-                  <button
-                    id="fin-wa-copy-phrase"
-                    type="button"
-                    class="fin-btn fin-btn-sm"
-                    data-phrase={CALLMEBOT_ACTIVATION_PHRASE}
-                  >
-                    {t.waCopyPhraseBtn}
-                  </button>
-                </li>
-                <li>{t.waSetupStep3}</li>
-              </ol>
-            </div>
-
-            <div id="fin-wa-guide-greenapi" class="fin-wa-guide" hidden>
+            <div id="fin-wa-guide-greenapi" class="fin-wa-guide">
               <p class="fin-wa-guide-title">{t.waGreenSetupTitle}</p>
               <ol class="fin-wa-steps">
                 <li>
@@ -336,48 +267,7 @@ const t = getFinanzasCopy(locale);
                 />
               </div>
 
-              <div
-                id="fin-wa-callmebot-fields"
-                class="fin-wa-form-grid fin-wa-form-grid-2"
-              >
-                <div class="fin-field">
-                  <label for="fin-wa-phone">{t.waPhoneInput}</label>
-                  <input
-                    id="fin-wa-phone"
-                    name="phone"
-                    type="tel"
-                    inputmode="tel"
-                    class="fin-input fin-num"
-                    placeholder={t.waPhonePlaceholder}
-                    autocomplete="tel"
-                    aria-describedby="fin-wa-phone-hint"
-                  />
-                  <small id="fin-wa-phone-hint" class="fin-field-hint">
-                    {t.waPhoneHint}
-                  </small>
-                </div>
-                <div class="fin-field">
-                  <label for="fin-wa-apikey">{t.waApiKeyInput}</label>
-                  <input
-                    id="fin-wa-apikey"
-                    name="apiKey"
-                    type="text"
-                    class="fin-input fin-num"
-                    maxlength="64"
-                    placeholder={t.waApiKeyPlaceholder}
-                    autocomplete="off"
-                    autocorrect="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                  />
-                </div>
-              </div>
-
-              <div
-                id="fin-wa-greenapi-fields"
-                class="fin-wa-green-fields"
-                hidden
-              >
+              <div id="fin-wa-greenapi-fields" class="fin-wa-green-fields">
                 <div class="fin-wa-form-grid">
                   <div class="fin-field">
                     <label for="fin-wa-green-url">{t.waGreenUrlInput}</label>

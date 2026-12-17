@@ -58,20 +58,17 @@ import {
   DEFAULT_FINANZAS_PAGE_URL,
   DEFAULT_WHATSAPP_ALERT_PREFERENCES,
   GREEN_API_DEFAULT_URL,
-  buildCallMeBotUrl,
   buildGreenApiGetContactsUrl,
   buildGreenApiSendMessageUrl,
   computeProfitTier,
   evaluateSubscriberAlert,
   haveAlertEvaluationRulesChanged,
-  isCallMeBotResponseOk,
   isGreenApiResponseOk,
   isWithinQuietHoursArt,
   maskApiKey,
   maskGreenApiTarget,
   maskWhatsappPhone,
   normalizeAlertPreferences,
-  normalizeCallMeBotApiKey,
   normalizeGreenApiChatId,
   normalizeGreenApiInstanceId,
   normalizeGreenApiToken,
@@ -2447,27 +2444,13 @@ test('alertas WhatsApp: máquina de estados anti-spam (0,5 %, escalones +0,3 % y
   expect(droppedNoOpps.event).toBe('dropped_below');
 });
 
-test('alertas WhatsApp: validación, enmascarado y parser de respuestas CallMeBot', () => {
+test('alertas WhatsApp: validación básica, enmascarado y resolución de URL', () => {
   expect(normalizeWhatsappPhone('+54 9 11 5555-1234')).toBe('5491155551234');
   expect(normalizeWhatsappPhone('005491155551234')).toBe('5491155551234');
   expect(normalizeWhatsappPhone('1234')).toBeNull();
 
-  expect(normalizeCallMeBotApiKey(' 123456 ')).toBe('123456');
-  expect(normalizeCallMeBotApiKey('bad key!')).toBeNull();
-
   expect(maskWhatsappPhone('5491155551234')).toBe('+5491 ••••1234');
   expect(maskApiKey('9876543')).toBe('•••543');
-
-  const url = buildCallMeBotUrl('5491155551234', 'secret99', 'Hola mundo');
-  expect(url).toBe(
-    'https://api.callmebot.com/whatsapp.php?phone=5491155551234&text=Hola%20mundo&apikey=secret99',
-  );
-
-  expect(isCallMeBotResponseOk(200, 'Message queued').ok).toBe(true);
-  expect(
-    isCallMeBotResponseOk(200, 'ERROR: APIKey is invalid for this number').ok,
-  ).toBe(false);
-  expect(isCallMeBotResponseOk(500, 'Server down').ok).toBe(false);
 
   expect(resolveFinanzasPageUrl()).toBe(DEFAULT_FINANZAS_PAGE_URL);
   expect(resolveFinanzasPageUrl('https://finanzas.mi-dominio.com/algo')).toBe(
@@ -2481,8 +2464,11 @@ test('alertas WhatsApp: validación, enmascarado y parser de respuestas CallMeBo
   const pub = toPublicAlertSubscriber({
     id: '1',
     label: 'Test',
-    phone: '5491155551234',
-    apiKey: 'supersecret123',
+    provider: 'green_api',
+    phone: '5491155551234@c.us',
+    apiKey: 'supersecret123456',
+    greenApiUrl: 'https://api.green-api.com',
+    greenApiInstanceId: '1101234567',
     enabled: true,
     createdAt: '2026-12-11T00:00:00.000Z',
     lastAlertState: 'below',
@@ -2494,7 +2480,8 @@ test('alertas WhatsApp: validación, enmascarado y parser de respuestas CallMeBo
   });
   expect('apiKey' in pub).toBe(false);
   expect('phone' in pub).toBe(false);
-  expect(pub.maskedApiKey).toBe('•••123');
+  expect(pub.maskedApiKey).toBe('•••456');
+  expect(pub.maskedPhone).toBe('+5491 ••••1234');
 });
 
 test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho P2P 1M ARS', async () => {
@@ -2504,36 +2491,63 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
     ASSETS: { fetch: async () => new Response('ok') },
   };
 
-  const sentCalls: string[] = [];
-  let failCallMeBot = false;
-  const mockFetch: typeof fetch = async (input) => {
+  const sentBodies: Array<{ url: string; chatId: string; message: string }> =
+    [];
+  let failGreenApi = false;
+  const mockFetch: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
-    sentCalls.push(url);
-    if (failCallMeBot) {
-      return new Response('ERROR: temporary issue', { status: 200 });
+    const body =
+      typeof init?.body === 'string'
+        ? (JSON.parse(init.body) as { chatId?: string; message?: string })
+        : {};
+    sentBodies.push({
+      url,
+      chatId: body.chatId ?? '',
+      message: body.message ?? '',
+    });
+    if (failGreenApi) {
+      return new Response(
+        JSON.stringify({ message: 'ERROR: temporary issue' }),
+        {
+          status: 500,
+        },
+      );
     }
-    return new Response('Message queued', { status: 200 });
+    return new Response(JSON.stringify({ idMessage: 'MSG-OK-1' }), {
+      status: 200,
+    });
   };
 
   // Alta
   const added = await addAlertSubscriber(
     env,
-    { phone: '+54 9 11 4444-5555', apiKey: '654321', label: 'Matías' },
+    {
+      greenApiUrl: 'https://7107.api.greenapi.com',
+      greenApiInstanceId: '710722859607',
+      phone: '+54 9 11 4444-5555',
+      apiKey: 'tokenSecretoPrueba123456',
+      label: 'Matías',
+    },
     { fetchImpl: mockFetch, nowMs: 1_796_980_000_000 },
   );
   expect(added.ok).toBe(true);
   if (!added.ok) return;
   expect(added.welcomeSent).toBe(true);
-  expect(added.subscriber.maskedApiKey).toBe('•••321');
-  expect(sentCalls.length).toBe(1);
-  const welcomeMsg = decodeURIComponent(sentCalls[0]);
-  expect(welcomeMsg).toContain(DEFAULT_FINANZAS_PAGE_URL);
-  expect(welcomeMsg).not.toContain('Panel:');
+  expect(added.subscriber.maskedApiKey).toBe('•••456');
+  expect(sentBodies.length).toBe(1);
+  expect(sentBodies[0].chatId).toBe('5491144445555@c.us');
+  expect(sentBodies[0].message).toContain(DEFAULT_FINANZAS_PAGE_URL);
+  expect(sentBodies[0].message).not.toContain('Panel:');
 
   // Duplicado -> 409
   const dup = await addAlertSubscriber(
     env,
-    { phone: '5491144445555', apiKey: '999999' },
+    {
+      greenApiUrl: 'https://7107.api.greenapi.com',
+      greenApiInstanceId: '710722859607',
+      phone: '5491144445555@c.us',
+      apiKey: 'tokenSecretoPrueba999999',
+    },
     { fetchImpl: mockFetch },
   );
   expect(dup.ok).toBe(false);
@@ -2583,8 +2597,8 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
     opportunities: [],
   });
 
-  // Si CallMeBot falla, NO avanza lastAlertState y reintenta en el ciclo siguiente
-  failCallMeBot = true;
+  // Si Green-API falla, NO avanza lastAlertState y reintenta en el ciclo siguiente
+  failGreenApi = true;
   const failedRun = await dispatchWhatsappAlertsForSnapshot(
     env,
     buildSnapshotForSellPrice(1612), // +0,75 %
@@ -2596,15 +2610,15 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
   expect(listAfterFail.subscribers[0].lastAlertState).toBe('below');
   expect(listAfterFail.subscribers[0].lastError).toContain('ERROR');
 
-  // Se recupera CallMeBot -> reintenta y envía tier 0 (+0,75 %) con Con P2P + Sin P2P
-  failCallMeBot = false;
+  // Se recupera Green-API -> reintenta y envía tier 0 (+0,75 %) con Con P2P + Sin P2P
+  failGreenApi = false;
   const okRun = await dispatchWhatsappAlertsForSnapshot(
     env,
     buildSnapshotForSellPrice(1612),
     { fetchImpl: mockFetch, nowMs: 1_796_980_600_000 },
   );
   expect(okRun).toEqual({ checked: 1, sent: 1, errors: 0 });
-  const dispatchedMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  const dispatchedMsg = sentBodies[sentBodies.length - 1].message;
   expect(dispatchedMsg).toContain('*Con P2P:* *+0,75 %*');
   expect(dispatchedMsg).toContain('Binance P2P');
   expect(dispatchedMsg).toContain('*Sin P2P:* *+0,50 %*');
@@ -2633,7 +2647,7 @@ test('alertas WhatsApp worker service: CRUD KV, reintento ante fallo y despacho 
     fetchImpl: mockFetch,
   });
   expect(testRes.ok).toBe(true);
-  const testMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  const testMsg = sentBodies[sentBodies.length - 1].message;
   expect(testMsg).toContain(DEFAULT_FINANZAS_PAGE_URL);
   expect(testMsg).not.toContain('Panel:');
 
@@ -2815,15 +2829,32 @@ test('alertas WhatsApp personalizadas: validación, horario silencioso ART y mod
 
 test('alertas WhatsApp worker service: legado KV, reglas independientes por usuario y PATCH', async () => {
   const kv = createFakeKv();
-  // Suscriptor legado guardado antes de existir `preferences`
+  // Mix en KV: 1 registro viejo CallMeBot (sin greenApiInstanceId -> se ignora) + 1 Green-API legado sin `preferences`
   await kv.put(
     'alerts:whatsapp:v1',
     JSON.stringify([
       {
+        id: 'old-cmb',
+        label: 'Viejo CMB',
+        phone: '5491111112222',
+        apiKey: '112233',
+        enabled: true,
+        createdAt: '2026-12-09T10:00:00.000Z',
+        lastAlertState: 'below',
+        lastAlertTier: null,
+        lastNotifiedAt: null,
+        lastNotifiedPct: null,
+        lastEvent: null,
+        lastError: null,
+      },
+      {
         id: 'legacy-1',
         label: 'Legado',
-        phone: '5491199990000',
-        apiKey: '112233',
+        provider: 'green_api',
+        greenApiUrl: 'https://7107.api.greenapi.com',
+        greenApiInstanceId: '710722859607',
+        phone: '5491199990000@c.us',
+        apiKey: 'tokenLegadoGreen123456',
         enabled: true,
         createdAt: '2026-12-10T10:00:00.000Z',
         lastAlertState: 'below',
@@ -2840,15 +2871,21 @@ test('alertas WhatsApp worker service: legado KV, reglas independientes por usua
     FINANZAS_HISTORY: kv,
     ASSETS: { fetch: async () => new Response('ok') },
   };
-  const sentCalls: string[] = [];
-  const mockFetch: typeof fetch = async (input) => {
-    const url = typeof input === 'string' ? input : input.toString();
-    sentCalls.push(url);
-    return new Response('Message queued', { status: 200 });
+  const sentMessages: string[] = [];
+  const mockFetch: typeof fetch = async (_input, init) => {
+    const body =
+      typeof init?.body === 'string'
+        ? (JSON.parse(init.body) as { message?: string })
+        : {};
+    sentMessages.push(body.message ?? '');
+    return new Response(JSON.stringify({ idMessage: 'MSG-LEG-1' }), {
+      status: 200,
+    });
   };
 
   const initialList = await getWhatsappAlertsPayload(env);
   expect(initialList.subscribers).toHaveLength(1);
+  expect(initialList.subscribers[0].id).toBe('legacy-1');
   expect(initialList.subscribers[0].preferences).toEqual(
     DEFAULT_WHATSAPP_ALERT_PREFERENCES,
   );
@@ -2857,8 +2894,10 @@ test('alertas WhatsApp worker service: legado KV, reglas independientes por usua
   const customAdd = await addAlertSubscriber(
     env,
     {
+      greenApiUrl: 'https://7107.api.greenapi.com',
+      greenApiInstanceId: '710722859607',
       phone: '+54 9 11 7777-8888',
-      apiKey: '445566',
+      apiKey: 'tokenCustomGreen123456',
       label: 'Custom',
       sendWelcome: false,
       preferences: {
@@ -2939,7 +2978,7 @@ test('alertas WhatsApp worker service: legado KV, reglas independientes por usua
     nowMs: Date.parse('2026-12-11T15:00:00.000Z'),
   });
   expect(dispatch1).toEqual({ checked: 2, sent: 1, errors: 0 });
-  expect(decodeURIComponent(sentCalls[0])).toContain('Binance P2P');
+  expect(sentMessages[0]).toContain('Binance P2P');
 
   // PATCH inválido -> 400
   const invalidPatch = await updateAlertSubscriber(env, {
@@ -2971,7 +3010,7 @@ test('alertas WhatsApp worker service: legado KV, reglas independientes por usua
     nowMs: Date.parse('2026-12-11T15:05:00.000Z'),
   });
   expect(dispatch2).toEqual({ checked: 2, sent: 2, errors: 0 });
-  const customMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  const customMsg = sentMessages[sentMessages.length - 1];
   expect(customMsg).toContain('*Sin P2P:* *+0,30 %*');
   expect(customMsg).toMatch(/\$\s*3\.000\.000/);
   expect(customMsg).toContain('Mis plataformas');
@@ -3293,14 +3332,18 @@ test('alertas WhatsApp worker service: consulta snapshot por bucket de volumen s
   const sentCalls: string[] = [];
   const mockFetch: typeof fetch = async (input) => {
     sentCalls.push(typeof input === 'string' ? input : input.toString());
-    return new Response('Message queued', { status: 200 });
+    return new Response(JSON.stringify({ idMessage: 'MSG-CAP-1' }), {
+      status: 200,
+    });
   };
 
   await addAlertSubscriber(
     env,
     {
+      greenApiUrl: 'https://7107.api.greenapi.com',
+      greenApiInstanceId: '710722859607',
       phone: '+54 9 11 3333-4444',
-      apiKey: '112233',
+      apiKey: 'tokenBallenaGreen123456',
       label: 'Ballena',
       sendWelcome: false,
       preferences: {
@@ -3645,21 +3688,31 @@ test('alertas WhatsApp: recordatorio horario (still_above) mientras sigue positi
     FINANZAS_HISTORY: kv,
     ASSETS: { fetch: async () => new Response('ok') },
   };
-  const sentCalls: string[] = [];
-  let failCallMeBot = false;
-  const mockFetch: typeof fetch = async (input) => {
-    sentCalls.push(typeof input === 'string' ? input : input.toString());
-    if (failCallMeBot) {
-      return new Response('ERROR: temporary', { status: 200 });
+  const sentMessages: string[] = [];
+  let failGreenApi = false;
+  const mockFetch: typeof fetch = async (_input, init) => {
+    const body =
+      typeof init?.body === 'string'
+        ? (JSON.parse(init.body) as { message?: string })
+        : {};
+    sentMessages.push(body.message ?? '');
+    if (failGreenApi) {
+      return new Response(JSON.stringify({ message: 'ERROR: temporary' }), {
+        status: 500,
+      });
     }
-    return new Response('Message queued', { status: 200 });
+    return new Response(JSON.stringify({ idMessage: 'MSG-REM-1' }), {
+      status: 200,
+    });
   };
 
   await addAlertSubscriber(
     env,
     {
+      greenApiUrl: 'https://7107.api.greenapi.com',
+      greenApiInstanceId: '710722859607',
       phone: '+54 9 11 7777-8888',
-      apiKey: '887766',
+      apiKey: 'tokenReminderGreen123456',
       label: 'KV Reminder',
       sendWelcome: false,
     },
@@ -3714,8 +3767,8 @@ test('alertas WhatsApp: recordatorio horario (still_above) mientras sigue positi
     new Date(t0).toISOString(),
   );
 
-  // t0 + 60 min: falla CallMeBot -> no actualiza lastNotifiedAt ni lastEvent
-  failCallMeBot = true;
+  // t0 + 60 min: falla Green-API -> no actualiza lastNotifiedAt ni lastEvent
+  failGreenApi = true;
   const failedReminder = await dispatchWhatsappAlertsForSnapshot(
     env,
     stableSnap,
@@ -3731,8 +3784,8 @@ test('alertas WhatsApp: recordatorio horario (still_above) mientras sigue positi
     new Date(t0).toISOString(),
   );
 
-  // t0 + 65 min: CallMeBot responde OK -> reintenta still_above y persiste en KV
-  failCallMeBot = false;
+  // t0 + 65 min: Green-API responde OK -> reintenta still_above y persiste en KV
+  failGreenApi = false;
   const retriedReminder = await dispatchWhatsappAlertsForSnapshot(
     env,
     stableSnap,
@@ -3742,7 +3795,7 @@ test('alertas WhatsApp: recordatorio horario (still_above) mientras sigue positi
     },
   );
   expect(retriedReminder).toEqual({ checked: 1, sent: 1, errors: 0 });
-  const lastMsg = decodeURIComponent(sentCalls[sentCalls.length - 1]);
+  const lastMsg = sentMessages[sentMessages.length - 1];
   expect(lastMsg).toContain('Sigue positivo (1 h 5 min)');
   expect(lastMsg).toContain('+0,90 %');
 
@@ -3849,7 +3902,7 @@ test('Green-API: validadores, anti-SSRF, enmascarado y parser de respuesta', () 
   expect(pubGreen.maskedApiKey).toBe('•••321');
 });
 
-test('alertas WhatsApp worker service: Green-API grupo + listGreenApiGroups + convivencia con CallMeBot', async () => {
+test('alertas WhatsApp worker service: Green-API grupo, chat directo y listGreenApiGroups', async () => {
   const kv = createFakeKv();
   const env: WorkerEnv = {
     FINANZAS_HISTORY: kv,
@@ -3879,13 +3932,9 @@ test('alertas WhatsApp worker service: Green-API grupo + listGreenApiGroups + co
       );
     }
 
-    if (url.includes('/sendMessage/')) {
-      return new Response(JSON.stringify({ idMessage: 'GREEN-MSG-1' }), {
-        status: 200,
-      });
-    }
-
-    return new Response('Message queued', { status: 200 });
+    return new Response(JSON.stringify({ idMessage: 'GREEN-MSG-1' }), {
+      status: 200,
+    });
   };
 
   // Buscar grupos en Green-API filtra @c.us y deja solo @g.us ordenados
@@ -3904,24 +3953,10 @@ test('alertas WhatsApp worker service: Green-API grupo + listGreenApiGroups + co
     { id: '120363000000000111@g.us', name: 'Grupo ••••0111', isGroup: true },
   ]);
 
-  // Alta CallMeBot
-  const cmbAdd = await addAlertSubscriber(
-    env,
-    {
-      provider: 'callmebot',
-      phone: '+54 9 11 4444-5555',
-      apiKey: '654321',
-      label: 'Matías CMB',
-    },
-    { fetchImpl: mockFetch, nowMs },
-  );
-  expect(cmbAdd.ok).toBe(true);
-
   // Alta Green-API a grupo con bienvenida POST JSON
   const greenAdd = await addAlertSubscriber(
     env,
     {
-      provider: 'green_api',
       greenApiUrl: 'https://7103.api.greenapi.com',
       greenApiInstanceId: '1101234567',
       phone: '120363352639283697@g.us',
@@ -3946,7 +3981,25 @@ test('alertas WhatsApp worker service: Green-API grupo + listGreenApiGroups + co
     chatId: '120363352639283697@g.us',
   });
 
-  // Despacho a ambos proveedores en paralelo
+  // Alta Green-API a chat directo (@c.us)
+  const directAdd = await addAlertSubscriber(
+    env,
+    {
+      greenApiUrl: 'https://7103.api.greenapi.com',
+      greenApiInstanceId: '1101234567',
+      phone: '+54 9 11 4444-5555',
+      apiKey: 'tokenLargoDePrueba123456',
+      label: 'Matías Directo',
+      sendWelcome: false,
+    },
+    { fetchImpl: mockFetch, nowMs },
+  );
+  expect(directAdd.ok).toBe(true);
+  if (!directAdd.ok) return;
+  expect(directAdd.subscriber.isGroupChat).toBe(false);
+  expect(directAdd.subscriber.maskedPhone).toBe('+5491 ••••5555');
+
+  // Despacho a grupo y chat directo vía Green-API
   const snap: MarketSnapshot = {
     fetchedAt: new Date(nowMs).toISOString(),
     capitalArs: 1_000_000,
@@ -3990,13 +4043,9 @@ test('alertas WhatsApp worker service: Green-API grupo + listGreenApiGroups + co
   });
   expect(dispatched).toEqual({ checked: 2, sent: 2, errors: 0 });
   expect(
-    calls.some((c) => c.method === 'GET' && c.url.includes('callmebot')),
+    calls.every((c) => c.method === 'POST' && c.url.includes('/sendMessage/')),
   ).toBe(true);
-  const greenDispatch = calls.find(
-    (c) => c.method === 'POST' && c.url.includes('/sendMessage/'),
-  );
-  expect(greenDispatch).toBeDefined();
-  expect(JSON.parse(greenDispatch!.body ?? '{}').message).toContain('+1,00 %');
+  expect(JSON.parse(calls[0].body ?? '{}').message).toContain('+1,00 %');
 
   // Prueba manual sobre Green-API
   const testRes = await sendTestAlertToSubscriber(env, greenAdd.subscriber.id, {

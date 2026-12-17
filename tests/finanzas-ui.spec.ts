@@ -2317,7 +2317,7 @@ test('simulador manual rápido al final de Mercado: capital independiente y bot�
   }
 });
 
-test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición inline, prueba, pausa/reactivación, baja y responsive', async ({
+test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edición inline, prueba, pausa/reactivación, baja y responsive', async ({
   page,
 }) => {
   await page.route('**/api/finanzas/snapshot*', (route) =>
@@ -2345,7 +2345,7 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   interface MockSub {
     id: string;
     label: string;
-    provider?: 'callmebot' | 'green_api';
+    provider?: 'green_api';
     isGroupChat?: boolean;
     greenApiInstanceId?: string | null;
     maskedPhone: string;
@@ -2419,10 +2419,9 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
             stepProfitPct: 0.3,
             includeP2p: true,
             checkIntervalMinutes: 5,
+            reminderIntervalMinutes: 60,
             maxSubscribers: 25,
-            setupGuideUrl:
-              'https://www.callmebot.com/blog/free-api-whatsapp-messages/',
-            activationMessage: 'I allow callmebot to send me messages',
+            setupGuideUrl: 'https://console.green-api.com/',
           },
           storageMode: 'kv',
           subscribers,
@@ -2433,7 +2432,7 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
 
     if (method === 'POST') {
       const body = route.request().postDataJSON() as {
-        provider?: 'callmebot' | 'green_api';
+        greenApiUrl?: string;
         greenApiInstanceId?: string;
         label?: string;
         phone?: string;
@@ -2442,14 +2441,13 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
       };
       lastPostBody = body as Record<string, unknown>;
       const cleanKey = (body.apiKey ?? '').trim();
-      const isGreen = body.provider === 'green_api';
-      const isGroup = isGreen && (body.phone ?? '').endsWith('@g.us');
+      const isGroup = (body.phone ?? '').endsWith('@g.us');
       const created: MockSub = {
         id: `wa-sub-${subscribers.length + 1}`,
         label: (body.label ?? '').trim(),
-        provider: isGreen ? 'green_api' : 'callmebot',
+        provider: 'green_api',
         isGroupChat: isGroup,
-        greenApiInstanceId: isGreen ? (body.greenApiInstanceId ?? null) : null,
+        greenApiInstanceId: body.greenApiInstanceId ?? null,
         maskedPhone: isGroup ? 'Grupo ••••3697' : '+5491 ••••5678',
         maskedApiKey: `•••${cleanKey.slice(-3)}`,
         enabled: true,
@@ -2547,14 +2545,16 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   await expect(waDetails).toHaveJSProperty('open', true);
   expect(alertsGetCount).toBe(1);
   await expect(page.locator('#fin-wa-list')).toContainText(
-    'Todavía no hay números adheridos',
+    'Todavía no hay chats ni grupos adheridos',
   );
-  await expect(page.locator('#fin-wa-details .fin-wa-code')).toContainText(
-    'I allow callmebot to send me messages',
-  );
-  await expect(page.locator('#fin-wa-open-chat')).toHaveAttribute(
+  // Sin elementos de CallMeBot en el DOM; guía y formulario Green-API visibles de entrada
+  await expect(page.locator('#fin-wa-open-chat')).toHaveCount(0);
+  await expect(page.locator('#fin-wa-provider-callmebot')).toHaveCount(0);
+  await expect(page.locator('#fin-wa-guide-greenapi')).toBeVisible();
+  await expect(page.locator('#fin-wa-greenapi-fields')).toBeVisible();
+  await expect(page.locator('#fin-wa-open-greenapi')).toHaveAttribute(
     'href',
-    'https://wa.me/34644433804?text=I%20allow%20callmebot%20to%20send%20me%20messages',
+    'https://console.green-api.com/',
   );
 
   // Alta simple: las reglas personalizadas no están al registrar una nueva alerta
@@ -2563,17 +2563,32 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   );
   await expect(page.locator('#fin-wa-base-pct')).toHaveCount(0);
 
-  // Adhiere número con alta directa (se crea con reglas por defecto)
-  await page.locator('#fin-wa-label').fill('Matías');
-  await page.locator('#fin-wa-phone').fill('+54 9 11 1234-5678');
-  await page.locator('#fin-wa-apikey').fill('778899');
+  // Buscar grupos en Green-API, seleccionar grupo y adherir (se crea con reglas por defecto)
+  await page.locator('#fin-wa-green-instance').fill('710722859607');
+  await page.locator('#fin-wa-green-token').fill('tokenLargoDePrueba123456');
+  await page.locator('#fin-wa-green-fetch-groups').click();
+
+  await expect(page.locator('#fin-wa-feedback')).toContainText(
+    '1 grupos encontrados',
+  );
+  await page
+    .locator('#fin-wa-green-groups-select')
+    .selectOption('120363352639283697@g.us');
+  await expect(page.locator('#fin-wa-green-chat')).toHaveValue(
+    '120363352639283697@g.us',
+  );
+  await expect(page.locator('#fin-wa-label')).toHaveValue('Arbitraje Equipo');
   await page.locator('#fin-wa-submit').click();
 
   await expect(page.locator('#fin-wa-feedback')).toContainText(
-    'Número adherido y confirmación enviada por WhatsApp.',
+    'Chat adherido y confirmación enviada por WhatsApp.',
   );
   expect(lastPostBody).toMatchObject({
-    label: 'Matías',
+    greenApiUrl: 'https://api.green-api.com',
+    greenApiInstanceId: '710722859607',
+    phone: '120363352639283697@g.us',
+    apiKey: 'tokenLargoDePrueba123456',
+    label: 'Arbitraje Equipo',
     preferences: {
       p2pMode: 'with_p2p',
       baseProfitPct: 0.5,
@@ -2586,8 +2601,9 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
 
   const item = page.locator('#fin-wa-list .fin-wa-item');
   await expect(item).toHaveCount(1);
-  await expect(item).toContainText('Matías (+5491 ••••5678)');
-  await expect(item).toContainText('Key •••899');
+  await expect(item).toContainText('Arbitraje Equipo (Grupo ••••3697)');
+  await expect(item).toContainText('Grupo');
+  await expect(item).toContainText('#710722859607 · •••456');
   await expect(item).toContainText('Activa');
   await expect(item).toContainText('Con P2P');
   await expect(item).toContainText('≥ +0,50 % (+0,30 %)');
@@ -2655,58 +2671,10 @@ test('alertas por WhatsApp: guía CallMeBot, reglas personalizables, edición in
   await item.getByRole('button', { name: 'Activar' }).click();
   await expect(item).toContainText('Activa');
 
-  // Eliminar CallMeBot
+  // Eliminar
   await item.getByRole('button', { name: 'Eliminar' }).click();
   await expect(page.locator('#fin-wa-list .fin-wa-item')).toHaveCount(0);
   await expect(page.locator('#fin-wa-list')).toContainText(
-    'Todavía no hay números adheridos',
+    'Todavía no hay chats ni grupos adheridos',
   );
-
-  // Cambiar a Green-API, buscar grupos, seleccionar grupo y adherir sin overflow
-  await page.locator('#fin-wa-provider-greenapi').check();
-  await expect(page.locator('#fin-wa-guide-greenapi')).toBeVisible();
-  await expect(page.locator('#fin-wa-greenapi-fields')).toBeVisible();
-
-  await page.locator('#fin-wa-green-instance').fill('1101234567');
-  await page.locator('#fin-wa-green-token').fill('tokenLargoDePrueba123456');
-  await page.locator('#fin-wa-green-fetch-groups').click();
-
-  await expect(page.locator('#fin-wa-feedback')).toContainText(
-    '1 grupos encontrados',
-  );
-  await page
-    .locator('#fin-wa-green-groups-select')
-    .selectOption('120363352639283697@g.us');
-  await expect(page.locator('#fin-wa-green-chat')).toHaveValue(
-    '120363352639283697@g.us',
-  );
-  await expect(page.locator('#fin-wa-label')).toHaveValue('Arbitraje Equipo');
-
-  for (const width of [320, 390, 768, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-      `overflow Green-API en ${width}px`,
-    ).toBeLessThanOrEqual(width);
-  }
-
-  await page.locator('#fin-wa-submit').click();
-  await expect(page.locator('#fin-wa-feedback')).toContainText(
-    'Número adherido y confirmación enviada por WhatsApp.',
-  );
-  expect(lastPostBody).toMatchObject({
-    provider: 'green_api',
-    greenApiUrl: 'https://api.green-api.com',
-    greenApiInstanceId: '1101234567',
-    phone: '120363352639283697@g.us',
-    apiKey: 'tokenLargoDePrueba123456',
-    label: 'Arbitraje Equipo',
-  });
-
-  const greenItem = page.locator('#fin-wa-list .fin-wa-item');
-  await expect(greenItem).toHaveCount(1);
-  await expect(greenItem).toContainText('Arbitraje Equipo (Grupo ••••3697)');
-  await expect(greenItem).toContainText('Green-API');
-  await expect(greenItem).toContainText('Grupo');
-  await expect(greenItem).toContainText('#1101234567 · •••456');
 });

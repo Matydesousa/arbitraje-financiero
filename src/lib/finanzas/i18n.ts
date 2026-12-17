@@ -118,29 +118,8 @@ export const finanzasCopy = {
     waAlertsSummaryDefault: 'Reglas personalizables · cada 5 min',
     waAlertsRuleNote:
       'Evaluamos cada 5 min la mejor vuelta operable según tus reglas (Con P2P o Solo sin P2P, umbral mínimo, escalón de suba, recordatorio cada 1 h si sigue positivo, capital de referencia, horario silencioso ART opcional y filtro opcional por Mis plataformas).',
-    waSetupTitle: 'Cómo conseguir tu API Key gratis (30 segundos)',
-    waOpenWhatsappBtn: 'Abrir WhatsApp con CallMeBot ↗',
-    waSetupStep1:
-      'Tocá el botón para abrir el chat con CallMeBot (+34 644 43 38 04) con el mensaje listo y envialo:',
-    waSetupFallbackLabel:
-      'Si no responde, revisá el número vigente en callmebot.com ↗',
-    waSetupStep2:
-      'Si preferís hacerlo a mano, agendá +34 644 43 38 04 y enviale exactamente:',
-    waSetupStep3:
-      'En unos segundos CallMeBot te responde "Your APIKEY is XXXXXXX". Copiá ese número y pegalo abajo junto a tu WhatsApp.',
-    waPhoneHint:
-      'Usá el mismo número que muestra CallMeBot (AR: +54 9 11 ...).',
-    waCopyPhraseBtn: 'Copiar frase',
-    waCopiedLabel: 'Copiada',
     waLabelInput: 'Nombre / Alias (opcional)',
-    waLabelPlaceholder: 'Ej. Matías',
-    waPhoneInput: 'WhatsApp (con código de país)',
-    waPhonePlaceholder: '+54 9 11 1234 5678',
-    waApiKeyInput: 'API Key CallMeBot',
-    waApiKeyPlaceholder: 'Ej. 1234567',
-    waProviderLabel: 'Proveedor de WhatsApp',
-    waProviderCallMeBot: 'CallMeBot',
-    waProviderGreenApi: 'Green-API (grupos / sin cupo)',
+    waLabelPlaceholder: 'Ej. Grupo Arbitraje',
     waGreenSetupTitle:
       'Cómo conectar Green-API gratis (3 pasos, soporta grupos)',
     waGreenStep1OpenPrefix: 'Creá una cuenta Developer gratis en',
@@ -165,7 +144,6 @@ export const finanzasCopy = {
     waGreenGroupsFoundSuffix: 'grupos encontrados. Elegí uno de la lista.',
     waGreenNoGroupsFound:
       'No aparecieron grupos recientes en la instancia. Enviá un mensaje en el grupo o pegá el ID @g.us manualmente.',
-    waGreenBadge: 'Green-API',
     waGroupBadge: 'Grupo',
     waPrefsLegend: 'Reglas de alerta personalizadas',
     waModeLabel: 'Modo de evaluación',
@@ -194,7 +172,7 @@ export const finanzasCopy = {
     waSubscribingBtn: 'Adhiriendo...',
     waLoadingList: 'Cargando suscripciones...',
     waLoadError: 'No se pudieron cargar las alertas de WhatsApp.',
-    waEmptyList: 'Todavía no hay números adheridos a las alertas.',
+    waEmptyList: 'Todavía no hay chats ni grupos adheridos a las alertas.',
     waSubscribersCountSuffix: 'activas',
     waActiveBadge: 'Activa',
     waPausedBadge: 'Pausada',
@@ -214,8 +192,8 @@ export const finanzasCopy = {
     waPlatformsTag: 'Mis plataformas',
     waBanksShort: 'bcos',
     waExchangesShort: 'exch',
-    waSubscribedOk: 'Número adherido y confirmación enviada por WhatsApp.',
-    waSubscribedWarn: 'Número adherido, pero CallMeBot devolvió un aviso:',
+    waSubscribedOk: 'Chat adherido y confirmación enviada por WhatsApp.',
+    waSubscribedWarn: 'Chat adherido, pero Green-API devolvió un aviso:',
     waTestOk: 'Mensaje de prueba enviado por WhatsApp.',
     waUpdatedOk: 'Reglas de alerta actualizadas.',
     waRemovedOk: 'Suscripción eliminada.',
@@ -490,28 +468,8 @@ export const finanzasCopy = {
     waAlertsSummaryDefault: 'Custom rules · every 5 min',
     waAlertsRuleNote:
       'Checked every 5 min on the best operable loop using your rules (With P2P or Non-P2P only, minimum threshold, step-up, 1 h reminder while still positive, reference capital, optional ART quiet hours, and optional My platforms filter).',
-    waSetupTitle: 'How to get your free API Key (30 seconds)',
-    waOpenWhatsappBtn: 'Open WhatsApp with CallMeBot ↗',
-    waSetupStep1:
-      'Click the button to open a chat with CallMeBot (+34 644 43 38 04) with the message pre-filled and send it:',
-    waSetupFallbackLabel:
-      'If it does not reply, check the active number on callmebot.com ↗',
-    waSetupStep2:
-      'Or save +34 644 43 38 04 in your contacts and send this exact phrase:',
-    waSetupStep3:
-      'Within seconds CallMeBot replies "Your APIKEY is XXXXXXX". Paste that key below along with your WhatsApp number.',
-    waPhoneHint: 'Use the exact number CallMeBot shows (e.g. +54 9 11 ...).',
-    waCopyPhraseBtn: 'Copy phrase',
-    waCopiedLabel: 'Copied',
     waLabelInput: 'Name / Alias (optional)',
-    waLabelPlaceholder: 'E.g. Matias',
-    waPhoneInput: 'WhatsApp (with country code)',
-    waPhonePlaceholder: '+54 9 11 1234 5678',
-    waApiKeyInput: 'CallMeBot API Key',
-    waApiKeyPlaceholder: 'E.g. 1234567',
-    waProviderLabel: 'WhatsApp provider',
-    waProviderCallMeBot: 'CallMeBot',
-    waProviderGreenApi: 'Green-API (groups / no waitlist)',
+    waLabelPlaceholder: 'E.g. Arbitrage Group',
     waGreenSetupTitle:
       'How to connect Green-API for free (3 steps, supports groups)',
     waGreenStep1OpenPrefix: 'Create a free Developer account at',
@@ -536,7 +494,6 @@ export const finanzasCopy = {
     waGreenGroupsFoundSuffix: 'groups found. Pick one from the list.',
     waGreenNoGroupsFound:
       'No recent groups found in this instance. Send a message inside the group first or paste the @g.us ID manually.',
-    waGreenBadge: 'Green-API',
     waGroupBadge: 'Group',
     waPrefsLegend: 'Custom alert rules',
     waModeLabel: 'Evaluation mode',
@@ -565,7 +522,7 @@ export const finanzasCopy = {
     waSubscribingBtn: 'Subscribing...',
     waLoadingList: 'Loading subscriptions...',
     waLoadError: 'Could not load WhatsApp alerts.',
-    waEmptyList: 'No WhatsApp numbers subscribed yet.',
+    waEmptyList: 'No WhatsApp chats or groups subscribed yet.',
     waSubscribersCountSuffix: 'active',
     waActiveBadge: 'Active',
     waPausedBadge: 'Paused',
@@ -586,7 +543,7 @@ export const finanzasCopy = {
     waBanksShort: 'banks',
     waExchangesShort: 'exch',
     waSubscribedOk: 'Subscribed and confirmation sent via WhatsApp.',
-    waSubscribedWarn: 'Subscribed, but CallMeBot reported an issue:',
+    waSubscribedWarn: 'Subscribed, but Green-API reported an issue:',
     waTestOk: 'Test message sent via WhatsApp.',
     waUpdatedOk: 'Alert rules updated.',
     waRemovedOk: 'Subscription removed.',

@@ -2584,9 +2584,6 @@
   gap: 8px;
 }
 
-.fin-wa-guide[hidden],
-.fin-wa-form-grid[hidden],
-.fin-wa-green-fields[hidden],
 #fin-wa-green-groups-wrap[hidden] {
   display: none;
 }
@@ -2607,40 +2604,6 @@
   color: var(--muted);
 }
 
-.fin-wa-step-actions {
-  margin-top: 6px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.fin-wa-activate-link {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.fin-wa-fallback-link {
-  font-size: 0.75rem;
-}
-
-.fin-wa-phrase-row {
-  display: list-item;
-}
-
-.fin-wa-code {
-  display: inline-block;
-  margin: 2px 6px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: #0f1b31;
-  color: var(--accent);
-  font-size: 0.75rem;
-  word-break: break-word;
-}
-
 .fin-wa-form {
   display: grid;
   gap: 12px;
@@ -2650,10 +2613,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-}
-
-.fin-wa-form-grid-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .fin-wa-form-grid .fin-field,
