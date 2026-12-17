@@ -13,6 +13,7 @@ import {
 } from '../src/lib/finanzas/networks';
 import {
   FALLBACK_ARGENTINA_HOLIDAYS_2026,
+  classifyCryptoQuoteTier,
   enrichOfficialUsdQuote,
   findHolidayForDate,
   getBuenosAiresClockParts,
@@ -336,6 +337,7 @@ function normalizeCriptoYaTicker(
     if (typeof entry !== 'object' || entry === null) continue;
     const slug = rawSlug.toLowerCase();
     const meta = getExchangeMeta(slug);
+    const tier = classifyCryptoQuoteTier({ slug });
 
     const ask = typeof entry.ask === 'number' ? entry.ask : Number(entry.ask);
     const totalAsk =
@@ -383,6 +385,11 @@ function normalizeCriptoYaTicker(
       usdDepositMethod: meta.usdDepositMethod,
       arsWithdrawMethod: meta.arsWithdrawMethod,
       url: meta.url,
+      quoteTier: tier.quoteTier,
+      requiredPlanId: tier.requiredPlanId,
+      tierLabelEs: tier.tierLabelEs,
+      tierLabelEn: tier.tierLabelEn,
+      conditionsEs: null,
     });
   }
 

@@ -21,10 +21,15 @@ import {
 } from '../src/lib/finanzas/networks';
 import {
   applyOfficialUsdUserOverrides,
+  classifyCryptoQuoteTier,
   classifyQuoteTier,
   discoverSubscriptionPlans,
   enrichOfficialUsdQuote,
 } from '../src/lib/finanzas/official-usd-rules';
+import {
+  getExchangeMeta,
+  resolveBaseExchangeSlug,
+} from '../src/lib/finanzas/platforms';
 import {
   buildRegulatoryRules,
   filterEntities,
@@ -54,9 +59,9 @@ import {
   parseBinanceP2pLocalUsdPrice,
 } from '../src/lib/finanzas/p2p-usd';
 import {
+  DEFAULT_WHATSAPP_ALERT_PREFERENCES,
   ALERT_REMINDER_INTERVAL_MS,
   DEFAULT_FINANZAS_PAGE_URL,
-  DEFAULT_WHATSAPP_ALERT_PREFERENCES,
   GREEN_API_DEFAULT_URL,
   buildGreenApiGetContactsUrl,
   buildGreenApiSendMessageUrl,
@@ -76,6 +81,7 @@ import {
   normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
   selectBestAlertOpportunities,
+  selectBestAlertOpportunitiesForPreferences,
   toPublicAlertSubscriber,
   validateAlertPreferencesInput,
 } from '../src/lib/finanzas/alerts';
@@ -4052,4 +4058,192 @@ test('alertas WhatsApp worker service: Green-API grupo, chat directo y listGreen
     fetchImpl: mockFetch,
   });
   expect(testRes.ok).toBe(true);
+});
+
+test('planes por suscripción en dólar oficial y cripto: Brubank normal + Ultra y AstroPay Infinite', () => {
+  const openNowMs = Date.parse('2026-12-17T15:00:00.000Z'); // 12:00 ART
+  const brubankNormal = enrichOfficialUsdQuote({
+    slug: 'brubank',
+    rawName: 'Brubank',
+    ask: 1670,
+    bid: 1605,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    lastSeenAt: new Date(openNowMs - 30_000).toISOString(),
+    ageSeconds: 30,
+    isStale: false,
+    url: 'https://www.brubank.com/',
+    nowMs: openNowMs,
+  });
+  const brubankUltra = enrichOfficialUsdQuote({
+    slug: 'brubank-ultra',
+    rawName: 'Brubank',
+    ask: 1645,
+    bid: 1615,
+    isBank: true,
+    apiIs24x7: true,
+    apiHours: null,
+    conditions: 'Solo para clientes Ultra',
+    lastSeenAt: new Date(openNowMs - 30_000).toISOString(),
+    ageSeconds: 30,
+    isStale: false,
+    url: 'https://www.brubank.com/',
+    nowMs: openNowMs,
+  });
+  expect(brubankNormal.quoteTier).toBe('normal');
+  expect(brubankNormal.hoursLabel).toBe('06:00–00:00 ART');
+  expect(brubankNormal.marketStatus).toBe('open');
+  expect(brubankUltra.quoteTier).toBe('subscription');
+  expect(brubankUltra.requiredPlanId).toBe('brubank-ultra');
+
+  // Clasificación cripto y preservación de orderbooks públicos gratuitos (cryptomktpro)
+  expect(classifyCryptoQuoteTier({ slug: 'cryptomktpro' }).quoteTier).toBe(
+    'normal',
+  );
+  expect(classifyCryptoQuoteTier({ slug: 'astropay' }).quoteTier).toBe(
+    'normal',
+  );
+  const infiniteTier = classifyCryptoQuoteTier({ slug: 'astropay-infinite' });
+  expect(infiniteTier).toEqual({
+    quoteTier: 'subscription',
+    requiredPlanId: 'astropay-infinite',
+    tierLabelEs: 'Plan Infinite',
+    tierLabelEn: 'Infinite Plan',
+  });
+  const wallbitProTier = classifyCryptoQuoteTier({
+    slug: 'wallbitpro',
+    conditions: 'Solo para cuentas Pro',
+  });
+  expect(wallbitProTier.quoteTier).toBe('subscription');
+  expect(wallbitProTier.requiredPlanId).toBe('wallbitpro');
+
+  // Herencia de riel fiat y fees desde el slug base
+  expect(resolveBaseExchangeSlug('cryptomktpro')).toBe('cryptomktpro');
+  expect(resolveBaseExchangeSlug('astropay-infinite')).toBe('astropay');
+  expect(resolveBaseExchangeSlug('wallbit-pro')).toBe('wallbit');
+  const astroInfMeta = getExchangeMeta('astropay-infinite');
+  expect(astroInfMeta.name).toBe('AstroPay (Plan Infinite)');
+  expect(astroInfMeta.arsWithdrawMethod).toBe('cvu_cbu');
+  expect(astroInfMeta.internalGroup).toBe('astropay');
+
+  const buyFiwind = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.0,
+    usdDepositMethod: 'cbu_ar',
+  });
+  const sellAstroNormal = makeCrypto({
+    slug: 'astropay',
+    name: 'AstroPay',
+    totalBid: 1735,
+    arsWithdrawMethod: 'cvu_cbu',
+    quoteTier: 'normal',
+  });
+  const sellAstroInfinite: CryptoQuote = {
+    ...makeCrypto({
+      slug: 'astropay-infinite',
+      name: astroInfMeta.name,
+      totalBid: 1765,
+      arsWithdrawMethod: astroInfMeta.arsWithdrawMethod,
+    }),
+    quoteTier: infiniteTier.quoteTier,
+    requiredPlanId: infiniteTier.requiredPlanId,
+    tierLabelEs: infiniteTier.tierLabelEs,
+    tierLabelEn: infiniteTier.tierLabelEn,
+  };
+
+  // Descubrimiento combinado de planes (Dólar Oficial + Cripto)
+  const discovered = discoverSubscriptionPlans(
+    [brubankNormal, brubankUltra],
+    [buyFiwind, sellAstroNormal, sellAstroInfinite],
+  );
+  expect(discovered.map((p) => p.id)).toEqual([
+    'brubank-ultra',
+    'astropay-infinite',
+  ]);
+  expect(discovered[1].labelEs).toBe('AstroPay — Plan Infinite');
+
+  const usdtFees: UsdtFeesMap = {
+    fiwind: { POLYGON: { withdraw: 0.5, time: 1797500000 } },
+    astropay: { POLYGON: { withdraw: 0, time: 1797500000 } },
+  };
+
+  // Por defecto (sin planes activos): elige Brubank normal + AstroPay normal
+  const oppsDefault = computeArbitrageOpportunities({
+    officialUsd: [brubankNormal, brubankUltra],
+    usdtUsd: [buyFiwind],
+    usdtArs: [sellAstroNormal, sellAstroInfinite],
+    usdtFees,
+    options: { capitalArs: 1_000_000, onlyOperableNow: true, includeP2p: true },
+  });
+  expect(oppsDefault).toHaveLength(1);
+  expect(oppsDefault[0].bank.slug).toBe('brubank');
+  expect(oppsDefault[0].sellUsdt.slug).toBe('astropay');
+
+  // Ranking en tabla: muestra ambos, pero AstroPay normal va antes mientras Infinite esté desactivado
+  expect(
+    sortCryptoQuotes(
+      [sellAstroInfinite, sellAstroNormal],
+      'ars',
+      false,
+      [],
+    ).map((q) => q.slug),
+  ).toEqual(['astropay', 'astropay-infinite']);
+  expect(
+    sortCryptoQuotes([sellAstroInfinite, sellAstroNormal], 'ars', false, [
+      'astropay-infinite',
+    ]).map((q) => q.slug),
+  ).toEqual(['astropay-infinite', 'astropay']);
+
+  // Con ambos planes activados, entra Brubank (Plan Ultra) + AstroPay (Plan Infinite) heredando Polygon desde `astropay`
+  const oppsWithPlans = computeArbitrageOpportunities({
+    officialUsd: [brubankNormal, brubankUltra],
+    usdtUsd: [buyFiwind],
+    usdtArs: [sellAstroNormal, sellAstroInfinite],
+    usdtFees,
+    options: {
+      capitalArs: 1_000_000,
+      onlyOperableNow: true,
+      includeP2p: true,
+      enabledPlans: ['brubank-ultra', 'astropay-infinite'],
+    },
+  });
+  expect(oppsWithPlans[0].bank.slug).toBe('brubank-ultra');
+  expect(oppsWithPlans[0].sellUsdt.slug).toBe('astropay-infinite');
+  expect(oppsWithPlans[0].transferNetwork).toBe('POLYGON');
+  expect(oppsWithPlans[0].isOperable).toBe(true);
+
+  // En alertas por WhatsApp: respeta enabledPlans tanto para Dólar Oficial como para Exchanges
+  const snap: MarketSnapshot = {
+    fetchedAt: new Date(openNowMs).toISOString(),
+    capitalArs: 1_000_000,
+    volumeUsdt: 600,
+    referenceUsdAsk: 1650,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [brubankNormal, brubankUltra],
+    usdtUsd: [buyFiwind],
+    usdtArs: [sellAstroNormal, sellAstroInfinite],
+    usdtFees,
+    opportunities: [],
+  };
+  const alertDefault = selectBestAlertOpportunitiesForPreferences(snap, {
+    ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+  });
+  expect(alertDefault.withP2p?.bank.slug).toBe('brubank');
+  expect(alertDefault.withP2p?.sellUsdt.slug).toBe('astropay');
+
+  const alertEnabled = selectBestAlertOpportunitiesForPreferences(snap, {
+    ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
+    useMyPlatforms: true,
+    enabledPlans: ['brubank-ultra', 'astropay-infinite'],
+  });
+  expect(alertEnabled.withP2p?.bank.slug).toBe('brubank-ultra');
+  expect(alertEnabled.withP2p?.sellUsdt.slug).toBe('astropay-infinite');
 });

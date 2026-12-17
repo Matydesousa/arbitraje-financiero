@@ -88,6 +88,11 @@ export interface CryptoQuote {
   usdDepositMethod: UsdDepositMethod;
   arsWithdrawMethod: ArsWithdrawMethod;
   url: string | null;
+  quoteTier?: QuoteTier;
+  requiredPlanId?: string | null;
+  tierLabelEs?: string | null;
+  tierLabelEn?: string | null;
+  conditionsEs?: string | null;
 }
 
 export type FeeDataSource =

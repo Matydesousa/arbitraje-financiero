@@ -1,3 +1,4 @@
+import { resolveCryptoPlanLabel } from './official-usd-rules';
 import type { ArsWithdrawMethod, UsdDepositMethod } from './types';
 
 export interface ExchangeMeta {
@@ -322,11 +323,43 @@ export function formatFallbackExchangeName(slug: string): string {
     .replace(/^./, (char) => char.toUpperCase());
 }
 
+const PLAN_SUFFIX_PATTERNS = [
+  /(?:[-_])(infinite|ultra|pro|vip|black|premium|select)$/i,
+  /(infinite|ultra|vip|black|premium|select|pro)$/i,
+] as const;
+
+export function resolveBaseExchangeSlug(slug: string): string {
+  const key = slug.trim().toLowerCase();
+  if (!key || EXCHANGE_CATALOG[key]) return key;
+  for (const pattern of PLAN_SUFFIX_PATTERNS) {
+    const match = key.match(pattern);
+    if (!match) continue;
+    const candidate = key.slice(0, key.length - match[0].length);
+    if (candidate && EXCHANGE_CATALOG[candidate]) {
+      return candidate;
+    }
+  }
+  return key;
+}
+
 export function getExchangeMeta(slug: string): ExchangeMeta {
   const key = slug.toLowerCase();
   const known = EXCHANGE_CATALOG[key];
   if (known) {
     return { slug: key, ...known };
+  }
+  const baseSlug = resolveBaseExchangeSlug(key);
+  if (baseSlug !== key && EXCHANGE_CATALOG[baseSlug]) {
+    const base = EXCHANGE_CATALOG[baseSlug];
+    const planLabel = resolveCryptoPlanLabel(key);
+    return {
+      slug: key,
+      name: planLabel ? `${base.name} (${planLabel.labelEs})` : base.name,
+      url: base.url,
+      usdDepositMethod: base.usdDepositMethod,
+      arsWithdrawMethod: base.arsWithdrawMethod,
+      internalGroup: base.internalGroup ?? baseSlug,
+    };
   }
   const isP2p = key.endsWith('p2p');
   return {

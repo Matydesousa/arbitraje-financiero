@@ -4,7 +4,7 @@ import {
   normalizeNetworkId,
   parseFeeNumber,
 } from './networks';
-import { getExchangeMeta } from './platforms';
+import { getExchangeMeta, resolveBaseExchangeSlug } from './platforms';
 import type {
   ArbitrageFilterOptions,
   ArbitrageOpportunity,
@@ -14,6 +14,7 @@ import type {
   MarketStatus,
   NetworkTransferOption,
   OfficialUsdQuote,
+  QuoteTier,
   StablecoinSymbol,
   UsdTransferCompatibility,
   UsdtFeesMap,
@@ -263,10 +264,14 @@ export function resolveCryptoTransfer(
 
   const fromNetworks =
     context.normalizedFeesMap?.get(fromKey) ??
-    normalizeExchangeNetworkMap(usdtFees[fromKey]);
+    normalizeExchangeNetworkMap(
+      usdtFees[fromKey] ?? usdtFees[resolveBaseExchangeSlug(fromKey)],
+    );
   const toNetworks =
     context.normalizedFeesMap?.get(toKey) ??
-    normalizeExchangeNetworkMap(usdtFees[toKey]);
+    normalizeExchangeNetworkMap(
+      usdtFees[toKey] ?? usdtFees[resolveBaseExchangeSlug(toKey)],
+    );
 
   if (fromNetworks.size === 0 || toNetworks.size === 0) {
     return {
@@ -463,13 +468,23 @@ function buildRouteWarnings(params: {
       bank.statusReasonEs ?? `Mercado bancario cerrado (${bank.hoursLabel})`,
     );
   }
-  if (
-    params.isUserPlanEligible === false &&
-    bank.quoteTier === 'subscription'
-  ) {
-    warnings.push(
-      `Requiere suscripción (${bank.tierLabelEs ?? bank.requiredPlanId ?? 'Plan'}) — activalo en Mis plataformas si lo tenés`,
-    );
+  const missingPlanLabels: string[] = [];
+  if (bank.quoteTier === 'subscription' && bank.requiredPlanId) {
+    // checked against route eligibility below if needed; keep specific bank message when ineligible
+  }
+  if (params.isUserPlanEligible === false) {
+    for (const q of [bank, params.buy, sell]) {
+      if (q.quoteTier === 'subscription') {
+        missingPlanLabels.push(
+          `${q.name} (${q.tierLabelEs ?? q.requiredPlanId ?? 'Plan'})`,
+        );
+      }
+    }
+    if (missingPlanLabels.length > 0) {
+      warnings.push(
+        `Requiere suscripción (${missingPlanLabels.join(', ')}) — activalo en Mis plataformas si lo tenés`,
+      );
+    }
   }
   if (bank.availabilityConfidence === 'unverified') {
     warnings.push('Disponibilidad operativa no verificada fuera de horario');
@@ -605,6 +620,17 @@ export function applyNetworkOverrideToOpportunity(
   };
 }
 
+export function isQuotePlanEligible(
+  quote: { quoteTier?: QuoteTier; requiredPlanId?: string | null },
+  enabledPlansSet: Set<string>,
+): boolean {
+  return (
+    quote.quoteTier !== 'subscription' ||
+    !quote.requiredPlanId ||
+    enabledPlansSet.has(quote.requiredPlanId.toLowerCase())
+  );
+}
+
 export function evaluateSingleArbitrageRoute(params: {
   stablecoin?: StablecoinSymbol;
   bank: OfficialUsdQuote;
@@ -665,9 +691,9 @@ export function evaluateSingleArbitrageRoute(params: {
     transfer.type !== 'onchain' || (selectedOpt?.meetsMinimums ?? true);
 
   const isUserPlanEligible =
-    bank.quoteTier !== 'subscription' ||
-    !bank.requiredPlanId ||
-    enabledPlansSet.has(bank.requiredPlanId.toLowerCase());
+    isQuotePlanEligible(bank, enabledPlansSet) &&
+    isQuotePlanEligible(buy, enabledPlansSet) &&
+    isQuotePlanEligible(sell, enabledPlansSet);
 
   const hasStaleData = bank.isStale || buy.isStale || sell.isStale;
   const hasClosedMarket = bank.marketStatus !== 'open';
@@ -819,9 +845,7 @@ export function computeArbitrageOpportunities(params: {
     }
     if (
       (onlyOperableNow || !includeIncompatible) &&
-      b.quoteTier === 'subscription' &&
-      b.requiredPlanId &&
-      !enabledPlansSet.has(b.requiredPlanId.toLowerCase())
+      !isQuotePlanEligible(b, enabledPlansSet)
     ) {
       return false;
     }
@@ -845,6 +869,12 @@ export function computeArbitrageOpportunities(params: {
       if (exchangeFilter && !exchangeFilter.has(q.slug)) return false;
       if (onlyOperableNow && q.isStale) return false;
       if (
+        (onlyOperableNow || !includeIncompatible) &&
+        !isQuotePlanEligible(q, enabledPlansSet)
+      ) {
+        return false;
+      }
+      if (
         !includeIncompatible &&
         resolveUsdTransferCompatibility(q) === 'incompatible'
       ) {
@@ -860,6 +890,12 @@ export function computeArbitrageOpportunities(params: {
       }
       if (exchangeFilter && !exchangeFilter.has(q.slug)) return false;
       if (onlyOperableNow && q.isStale) return false;
+      if (
+        (onlyOperableNow || !includeIncompatible) &&
+        !isQuotePlanEligible(q, enabledPlansSet)
+      ) {
+        return false;
+      }
       if (!includeIncompatible && q.arsWithdrawMethod === 'international') {
         return false;
       }
@@ -875,7 +911,9 @@ export function computeArbitrageOpportunities(params: {
     const ensureNorm = (slugLower: string) => {
       let cached = normalizedFeesMap.get(slugLower);
       if (!cached) {
-        cached = normalizeExchangeNetworkMap(feesMap[slugLower]);
+        cached = normalizeExchangeNetworkMap(
+          feesMap[slugLower] ?? feesMap[resolveBaseExchangeSlug(slugLower)],
+        );
         normalizedFeesMap.set(slugLower, cached);
       }
       return cached;
@@ -1011,12 +1049,22 @@ export function sortCryptoQuotes(
   quotes: CryptoQuote[],
   market: 'usd' | 'ars',
   byBestPriceOnly = false,
+  enabledPlans: string[] = [],
 ): CryptoQuote[] {
+  const planSet = new Set(enabledPlans.map((p) => p.toLowerCase()));
   const priceOf = (q: CryptoQuote): number =>
     market === 'usd' ? q.totalAsk : q.totalBid;
   const isValid = (q: CryptoQuote): boolean => {
     const price = priceOf(q);
     return q.hasLiquidity && Number.isFinite(price) && price > 0;
+  };
+  const rank = (q: CryptoQuote): number => {
+    const valid = isValid(q);
+    if (!valid) return 3;
+    const eligible = isQuotePlanEligible(q, planSet);
+    if (!q.isStale && eligible) return 0;
+    if (!q.isStale) return 1;
+    return 2;
   };
 
   return [...quotes].sort((a, b) => {
@@ -1024,8 +1072,10 @@ export function sortCryptoQuotes(
     const vb = isValid(b);
     if (va !== vb) return va ? -1 : 1;
 
-    if (!byBestPriceOnly && a.isStale !== b.isStale) {
-      return a.isStale ? 1 : -1;
+    if (!byBestPriceOnly) {
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
     }
 
     if (va && vb) {

@@ -1,5 +1,6 @@
 import type {
   AvailabilityConfidence,
+  CryptoQuote,
   HolidayEntry,
   MaintenanceWindow,
   MarketHours,
@@ -105,6 +106,33 @@ export const VERIFIED_OFFICIAL_USD_RULES: Record<
   string,
   OfficialUsdEntityRule
 > = {
+  brubank: {
+    slug: 'brubank',
+    displayName: 'Brubank',
+    quoteTier: 'normal',
+    conditionsEs:
+      'Cotización estándar en app Brubank (sin suscripción Plan Ultra).',
+    scheduleMode: '24x7_with_maintenance',
+    hours: { open: '06:00', close: '23:59' },
+    hoursLabelOverride: '06:00–00:00 ART',
+    closedOnHolidays: false,
+    maintenanceWindows: [
+      {
+        start: '00:00',
+        end: '06:00',
+        status: 'closed',
+        reasonEs:
+          'Mercado cerrado en franja nocturna (00:00–06:00 ART; verificado 02:46 ART)',
+        reasonEn:
+          'Market closed overnight (00:00–06:00 ART; verified at 02:46 ART)',
+      },
+    ],
+    confidenceInBusinessHours: 'confirmed',
+    confidenceOffHours: 'estimated',
+    confidenceInWindow: 'confirmed',
+    verificationSource: 'Prueba real app Brubank (02:46 ART)',
+    verifiedAt: AUDITED_DATE,
+  },
   'brubank-ultra': {
     slug: 'brubank-ultra',
     displayName: 'Brubank (Plan Ultra)',
@@ -471,9 +499,9 @@ export function classifyQuoteTier(params: {
   const combined = `${slugKey} ${condLower}`;
 
   if (
-    /\b(ultra|pro|vip|black|premium|select)\b/.test(combined) ||
+    /\b(ultra|infinite|pro|vip|black|premium|select)\b/.test(combined) ||
     /\bexclusiv/.test(combined) ||
-    /solo\s+para\s+clientes|suscripci[oó]n|membres[ií]a|\bplan\s+\w+/.test(
+    /solo\s+para\s+clientes|solo\s+para\s+cuentas|suscripci[oó]n|membres[ií]a|\bplan\s+\w+/.test(
       condLower,
     )
   ) {
@@ -486,6 +514,119 @@ export function classifyQuoteTier(params: {
   }
 
   if (/\b(promo|bonific|descuento)/.test(combined)) {
+    return {
+      quoteTier: 'promotional',
+      requiredPlanId: null,
+      tierLabelEs: 'Promocional',
+      tierLabelEn: 'Promotional',
+    };
+  }
+
+  return {
+    quoteTier: 'normal',
+    requiredPlanId: null,
+    tierLabelEs: null,
+    tierLabelEn: null,
+  };
+}
+
+const FREE_PUBLIC_PRO_CRYPTO_SLUGS = new Set<string>(['cryptomktpro']);
+
+const CRYPTO_PLAN_SUFFIX_LABELS: ReadonlyArray<{
+  pattern: RegExp;
+  labelEs: string;
+  labelEn: string;
+}> = [
+  {
+    pattern: /(?:[-_]|^)infinite$/i,
+    labelEs: 'Plan Infinite',
+    labelEn: 'Infinite Plan',
+  },
+  {
+    pattern: /(?:[-_]|^)ultra$/i,
+    labelEs: 'Plan Ultra',
+    labelEn: 'Ultra Plan',
+  },
+  {
+    pattern: /(?:[-_]|^)vip$/i,
+    labelEs: 'Plan VIP',
+    labelEn: 'VIP Plan',
+  },
+  {
+    pattern: /(?:[-_]|^)black$/i,
+    labelEs: 'Plan Black',
+    labelEn: 'Black Plan',
+  },
+  {
+    pattern: /(?:[-_]|^)premium$/i,
+    labelEs: 'Plan Premium',
+    labelEn: 'Premium Plan',
+  },
+  {
+    pattern: /(?:[-_]|^)select$/i,
+    labelEs: 'Plan Select',
+    labelEn: 'Select Plan',
+  },
+  {
+    pattern: /(?:[-_]|^)pro$/i,
+    labelEs: 'Cuenta Pro',
+    labelEn: 'Pro Account',
+  },
+];
+
+export function resolveCryptoPlanLabel(slug: string): {
+  labelEs: string;
+  labelEn: string;
+} | null {
+  const slugKey = slug.trim().toLowerCase();
+  if (!slugKey || FREE_PUBLIC_PRO_CRYPTO_SLUGS.has(slugKey)) return null;
+  for (const entry of CRYPTO_PLAN_SUFFIX_LABELS) {
+    if (entry.pattern.test(slugKey)) {
+      return { labelEs: entry.labelEs, labelEn: entry.labelEn };
+    }
+  }
+  return null;
+}
+
+export function classifyCryptoQuoteTier(params: {
+  slug: string;
+  conditions?: string | null;
+}): {
+  quoteTier: QuoteTier;
+  requiredPlanId: string | null;
+  tierLabelEs: string | null;
+  tierLabelEn: string | null;
+} {
+  const slugKey = params.slug.trim().toLowerCase();
+  if (FREE_PUBLIC_PRO_CRYPTO_SLUGS.has(slugKey)) {
+    return {
+      quoteTier: 'normal',
+      requiredPlanId: null,
+      tierLabelEs: null,
+      tierLabelEn: null,
+    };
+  }
+
+  const suffixLabel = resolveCryptoPlanLabel(slugKey);
+  const condRaw = params.conditions?.trim() ?? '';
+  const condLower = condRaw.toLowerCase();
+  const hasRestrictedConditions =
+    /\b(infinite|ultra|vip|black|premium|select)\b/.test(condLower) ||
+    /\bexclusiv/.test(condLower) ||
+    /solo\s+para\s+(clientes|cuentas|pymes)|suscripci[oó]n|membres[ií]a|\bplan\s+\w+/.test(
+      condLower,
+    );
+
+  if (suffixLabel || hasRestrictedConditions) {
+    return {
+      quoteTier: 'subscription',
+      requiredPlanId: slugKey,
+      tierLabelEs: suffixLabel?.labelEs ?? (condRaw || 'Plan / Suscripción'),
+      tierLabelEn: suffixLabel?.labelEn ?? (condRaw || 'Subscription tier'),
+    };
+  }
+
+  if (/\b(promo|bonific|descuento)/.test(`${slugKey} ${condLower}`)) {
     return {
       quoteTier: 'promotional',
       requiredPlanId: null,
@@ -745,8 +886,22 @@ export function enrichOfficialUsdQuote(params: {
   };
 }
 
+function formatSubscriptionPlanLabel(name: string, tierLabel: string): string {
+  const cleanName = name.trim();
+  const cleanTier = tierLabel.trim();
+  const suffix = ` (${cleanTier})`;
+  const baseName = cleanName.endsWith(suffix)
+    ? cleanName.slice(0, cleanName.length - suffix.length).trim()
+    : cleanName;
+  if (!cleanTier) return baseName;
+  return baseName.toLowerCase().includes(cleanTier.toLowerCase())
+    ? baseName
+    : `${baseName} — ${cleanTier}`;
+}
+
 export function discoverSubscriptionPlans(
   quotes: OfficialUsdQuote[],
+  cryptoQuotes: CryptoQuote[] = [],
 ): SubscriptionPlanOption[] {
   const byId = new Map<string, SubscriptionPlanOption>();
   for (const plan of SUBSCRIPTION_PLANS_CATALOG) {
@@ -755,12 +910,27 @@ export function discoverSubscriptionPlans(
   for (const q of quotes) {
     if (q.quoteTier === 'subscription' && q.requiredPlanId) {
       if (!byId.has(q.requiredPlanId)) {
-        const tierLabel = q.tierLabelEs ?? q.requiredPlanId;
+        const tierLabelEs = q.tierLabelEs ?? q.requiredPlanId;
+        const tierLabelEn = q.tierLabelEn ?? tierLabelEs;
         byId.set(q.requiredPlanId, {
           id: q.requiredPlanId,
           entitySlug: q.slug,
-          labelEs: `${q.name} — ${tierLabel}`,
-          labelEn: `${q.name} — ${q.tierLabelEn ?? tierLabel}`,
+          labelEs: formatSubscriptionPlanLabel(q.name, tierLabelEs),
+          labelEn: formatSubscriptionPlanLabel(q.name, tierLabelEn),
+        });
+      }
+    }
+  }
+  for (const q of cryptoQuotes) {
+    if (q.quoteTier === 'subscription' && q.requiredPlanId) {
+      if (!byId.has(q.requiredPlanId)) {
+        const tierLabelEs = q.tierLabelEs ?? q.requiredPlanId;
+        const tierLabelEn = q.tierLabelEn ?? tierLabelEs;
+        byId.set(q.requiredPlanId, {
+          id: q.requiredPlanId,
+          entitySlug: q.slug,
+          labelEs: formatSubscriptionPlanLabel(q.name, tierLabelEs),
+          labelEn: formatSubscriptionPlanLabel(q.name, tierLabelEn),
         });
       }
     }

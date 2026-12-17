@@ -564,7 +564,16 @@ export function initializeFinanceDashboard(): void {
 
     if (plansListEl) {
       plansListEl.replaceChildren();
-      const plans = discoverSubscriptionPlans(current.officialUsd);
+      const allCryptoQuotes = [
+        ...current.usdtUsd,
+        ...current.usdtArs,
+        ...(current.usdcUsd ?? []),
+        ...(current.usdcArs ?? []),
+      ];
+      const plans = discoverSubscriptionPlans(
+        current.officialUsd,
+        allCryptoQuotes,
+      );
       for (const plan of plans) {
         const label = el('label', 'fin-platform-item');
         const checkbox = document.createElement('input');
@@ -789,6 +798,15 @@ export function initializeFinanceDashboard(): void {
     const step2 = el('article', 'fin-step');
     const step2Title = el('div', 'fin-step-title');
     step2Title.append(createPlatformLink(opp.buyUsdt.name, opp.buyUsdt.url));
+    if (opp.buyUsdt.quoteTier === 'subscription') {
+      step2Title.appendChild(
+        createBadge(
+          (isEn ? opp.buyUsdt.tierLabelEn : opp.buyUsdt.tierLabelEs) ??
+            copy.tierSubBadge,
+          'accent',
+        ),
+      );
+    }
     if (opp.buyUsdt.isStale) {
       step2Title.appendChild(
         createBadge(isEn ? 'Stale' : 'Desactualizada', 'warning'),
@@ -823,6 +841,15 @@ export function initializeFinanceDashboard(): void {
     const step3 = el('article', 'fin-step');
     const step3Title = el('div', 'fin-step-title');
     step3Title.append(createPlatformLink(opp.sellUsdt.name, opp.sellUsdt.url));
+    if (opp.sellUsdt.quoteTier === 'subscription') {
+      step3Title.appendChild(
+        createBadge(
+          (isEn ? opp.sellUsdt.tierLabelEn : opp.sellUsdt.tierLabelEs) ??
+            copy.tierSubBadge,
+          'accent',
+        ),
+      );
+    }
     if (opp.sellUsdt.arsWithdrawMethod === 'p2p') {
       step3Title.appendChild(createBadge('P2P', 'warning'));
     }
@@ -1469,12 +1496,27 @@ export function initializeFinanceDashboard(): void {
     thead.appendChild(headRow);
     table.appendChild(thead);
 
+    const enabledPlanSet = new Set(
+      prefs.enabledPlans.map((p) => p.toLowerCase()),
+    );
     const tbody = document.createElement('tbody');
     for (const q of quotes) {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
-      th.appendChild(createPlatformLink(q.name, q.url));
+      const nameLine = el('div', 'fin-quote-name-line');
+      nameLine.appendChild(createPlatformLink(q.name, q.url));
+      if (q.quoteTier === 'subscription') {
+        nameLine.appendChild(
+          createBadge(
+            (isEn ? q.tierLabelEn : q.tierLabelEs) ?? copy.tierSubBadge,
+            'accent',
+          ),
+        );
+      } else if (q.quoteTier === 'promotional') {
+        nameLine.appendChild(createBadge(copy.tierPromoBadge, 'warning'));
+      }
+      th.appendChild(nameLine);
 
       const formatVal = (n: number) =>
         n > 0
@@ -1517,23 +1559,34 @@ export function initializeFinanceDashboard(): void {
 
       const tdStatus = document.createElement('td');
       tdStatus.dataset.label = cols[4];
+      const statusStack = el('div', 'fin-status-stack');
       if (!q.hasLiquidity) {
-        tdStatus.appendChild(
+        statusStack.appendChild(
           createBadge(isEn ? 'No liquidity' : 'Sin liquidez', 'negative'),
         );
       } else if (q.isStale) {
-        tdStatus.appendChild(
+        statusStack.appendChild(
           createBadge(isEn ? 'Stale' : 'Desactualizada', 'warning'),
         );
       } else if (q.isAging) {
-        tdStatus.appendChild(
+        statusStack.appendChild(
           createBadge(isEn ? 'Aging' : 'Envejeciendo', 'warning'),
         );
       } else {
-        tdStatus.appendChild(
+        statusStack.appendChild(
           createBadge(isEn ? 'Fresh' : 'Vigente', 'positive'),
         );
       }
+      const planMissing =
+        q.quoteTier === 'subscription' &&
+        Boolean(q.requiredPlanId) &&
+        !enabledPlanSet.has((q.requiredPlanId ?? '').toLowerCase());
+      if (planMissing) {
+        statusStack.appendChild(
+          createBadge(copy.tierPlanRequiredBadge, 'warning'),
+        );
+      }
+      tdStatus.appendChild(statusStack);
 
       const tdAge = el('td', undefined, formatRelativeAge(q.ageSeconds));
       tdAge.dataset.label = cols[5];
@@ -1554,20 +1607,25 @@ export function initializeFinanceDashboard(): void {
     );
     renderCryptoTable(
       tableUsdtUsdEl!,
-      sortCryptoQuotes(snapshot.usdtUsd, 'usd', false),
+      sortCryptoQuotes(snapshot.usdtUsd, 'usd', false, prefs.enabledPlans),
       'usd',
       'USDT',
     );
     renderCryptoTable(
       tableUsdtArsEl!,
-      sortCryptoQuotes(snapshot.usdtArs, 'ars', false),
+      sortCryptoQuotes(snapshot.usdtArs, 'ars', false, prefs.enabledPlans),
       'ars',
       'USDT',
     );
     if (tableUsdcUsdEl) {
       renderCryptoTable(
         tableUsdcUsdEl,
-        sortCryptoQuotes(snapshot.usdcUsd ?? [], 'usd', false),
+        sortCryptoQuotes(
+          snapshot.usdcUsd ?? [],
+          'usd',
+          false,
+          prefs.enabledPlans,
+        ),
         'usd',
         'USDC',
       );
@@ -1575,7 +1633,12 @@ export function initializeFinanceDashboard(): void {
     if (tableUsdcArsEl) {
       renderCryptoTable(
         tableUsdcArsEl,
-        sortCryptoQuotes(snapshot.usdcArs ?? [], 'ars', false),
+        sortCryptoQuotes(
+          snapshot.usdcArs ?? [],
+          'ars',
+          false,
+          prefs.enabledPlans,
+        ),
         'ars',
         'USDC',
       );

@@ -1421,6 +1421,25 @@ test('auditoría Dólar Oficial en UI: exclusión de Plan Ultra, mantenimiento U
     },
     officialUsd: [
       {
+        slug: 'brubank',
+        name: 'Brubank',
+        ask: 1665,
+        bid: 1600,
+        isBank: true,
+        is24x7: true,
+        hours: { open: '06:00', close: '23:59' },
+        hoursLabel: '06:00–00:00 ART',
+        marketStatus: 'open',
+        lastSeenAt: nowIso,
+        ageSeconds: 10,
+        isStale: false,
+        url: 'https://www.brubank.com/',
+        quoteTier: 'normal',
+        availabilityConfidence: 'confirmed',
+        verificationSource: 'Prueba real app Brubank (02:46 ART)',
+        verifiedAt: '2026-12-06',
+      },
+      {
         slug: 'brubank-ultra',
         name: 'Brubank (Plan Ultra)',
         ask: 1645,
@@ -1522,8 +1541,31 @@ test('auditoría Dólar Oficial en UI: exclusión de Plan Ultra, mantenimiento U
         arsWithdrawMethod: 'cvu_cbu',
         url: 'https://www.fiwind.io/',
       },
+      {
+        slug: 'astropay-infinite',
+        name: 'AstroPay (Plan Infinite)',
+        ask: 1805,
+        totalAsk: 1805,
+        bid: 1785,
+        totalBid: 1785,
+        time: 1796569200,
+        ageSeconds: 15,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'international',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.astropay.com/',
+        quoteTier: 'subscription',
+        requiredPlanId: 'astropay-infinite',
+        tierLabelEs: 'Plan Infinite',
+        tierLabelEn: 'Infinite Plan',
+      },
     ],
-    usdtFees: {},
+    usdtFees: {
+      fiwind: { POLYGON: { withdraw: 0.5, time: 1796569200 } },
+      astropay: { POLYGON: { withdraw: 0, time: 1796569200 } },
+    },
     opportunities: [],
   };
 
@@ -1537,16 +1579,18 @@ test('auditoría Dólar Oficial en UI: exclusión de Plan Ultra, mantenimiento U
 
   await page.goto('/finanzas');
 
-  // Con Plan Ultra apagado y Ualá en mantenimiento, la única operable es Reba ($ 1.650), sin líneas de "Verif." ni badge "Confirmada"
+  // Con Plan Ultra y Plan Infinite apagados y Ualá en mantenimiento, la mejor operable es Reba ($ 1.650) -> Fiwind ($ 1.755), sin líneas de "Verif." ni badge "Confirmada"
   const bestCard = page.locator('.fin-best-card');
   await expect(bestCard).toContainText('Reba');
   await expect(bestCard).not.toContainText('Brubank (Plan Ultra)');
+  await expect(bestCard).not.toContainText('AstroPay (Plan Infinite)');
   await expect(bestCard).not.toContainText('Ualá');
   await expect(bestCard).not.toContainText('Verif.');
   await expect(bestCard).not.toContainText('Confirmada');
 
-  // La tabla de Dólar Oficial muestra Plan Ultra (Requiere plan) y Ualá (Mantenimiento) sin saturar con "Verif."
+  // La tabla de Dólar Oficial muestra tanto Brubank normal como Brubank (Plan Ultra) (Requiere plan) y Ualá (Mantenimiento)
   const tableOficial = page.locator('#fin-table-oficial');
+  await expect(tableOficial).toContainText('Brubank');
   await expect(tableOficial).toContainText('Plan Ultra');
   await expect(tableOficial).toContainText('Requiere plan');
   await expect(tableOficial).toContainText('Mantenimiento');
@@ -1558,7 +1602,13 @@ test('auditoría Dólar Oficial en UI: exclusión de Plan Ultra, mantenimiento U
       .first(),
   ).toBeAttached();
 
-  // Al habilitar "Plan Ultra" dentro de Mis plataformas, Brubank ($ 1.645) pasa a ser la Mejor oportunidad
+  // La tabla USDT/ARS muestra también AstroPay (Plan Infinite) con badge "Requiere plan"
+  const tableUsdtArs = page.locator('#fin-table-usdt-ars');
+  await expect(tableUsdtArs).toContainText('AstroPay (Plan Infinite)');
+  await expect(tableUsdtArs).toContainText('Plan Infinite');
+  await expect(tableUsdtArs).toContainText('Requiere plan');
+
+  // Al habilitar "Plan Ultra" y "Plan Infinite" dentro de Mis plataformas, ambos pasan a la Mejor oportunidad
   await page
     .locator('.fin-platforms-details')
     .first()
@@ -1567,6 +1617,9 @@ test('auditoría Dólar Oficial en UI: exclusión de Plan Ultra, mantenimiento U
   await page.locator('[data-plan-id="brubank-ultra"]').check();
   await expect(bestCard).toContainText('Brubank (Plan Ultra)');
   await expect(bestCard).toContainText('1.645,00');
+  await page.locator('[data-plan-id="astropay-infinite"]').check();
+  await expect(bestCard).toContainText('AstroPay (Plan Infinite)');
+  await expect(bestCard).toContainText('Plan Infinite');
 
   // El panel manual de correcciones de dólar oficial fue eliminado
   await expect(page.locator('.fin-overrides-details')).toHaveCount(0);
