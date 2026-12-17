@@ -388,6 +388,144 @@ test('ordenamiento de cotizaciones de mercado: abiertos primero, desactualizados
   ).toEqual(['stale-ex', 'fiwind', 'noliq']);
 });
 
+test('ordenamiento de cotizaciones cripto USD: prioriza CBU / Local sobre P2P e Internacional', () => {
+  const cbuExpensive = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.06,
+    totalBid: 1740,
+    usdDepositMethod: 'cbu_ar',
+    isStale: false,
+    hasLiquidity: true,
+  });
+  const cbuCheap = makeCrypto({
+    slug: 'decrypto',
+    name: 'Decrypto',
+    totalAsk: 1.05,
+    totalBid: 1735,
+    usdDepositMethod: 'cbu_ar',
+    isStale: false,
+    hasLiquidity: true,
+  });
+  const cbuSubscription = makeCrypto({
+    slug: 'plan-ultra-usd',
+    name: 'Exchange Ultra',
+    totalAsk: 1.01,
+    totalBid: 1795,
+    usdDepositMethod: 'cbu_ar',
+    quoteTier: 'subscription',
+    requiredPlanId: 'ultra-plan',
+    isStale: false,
+    hasLiquidity: true,
+  });
+  const p2pMid = makeCrypto({
+    slug: 'binancep2p',
+    name: 'Binance P2P',
+    totalAsk: 1.03,
+    totalBid: 1760,
+    usdDepositMethod: 'p2p',
+    isStale: false,
+    hasLiquidity: true,
+  });
+  const intlCheapest = makeCrypto({
+    slug: 'intl-cheap',
+    name: 'Intl Cheap',
+    totalAsk: 1.001,
+    totalBid: 1785,
+    usdDepositMethod: 'international',
+    isStale: false,
+    hasLiquidity: true,
+  });
+  const cbuStale = makeCrypto({
+    slug: 'cbu-stale',
+    name: 'CBU Stale',
+    totalAsk: 1.005,
+    totalBid: 1790,
+    usdDepositMethod: 'cbu_ar',
+    isStale: true,
+    hasLiquidity: true,
+  });
+  const intlStale = makeCrypto({
+    slug: 'intl-stale',
+    name: 'Intl Stale',
+    totalAsk: 0.999,
+    totalBid: 1800,
+    usdDepositMethod: 'international',
+    isStale: true,
+    hasLiquidity: true,
+  });
+  const noLiq = makeCrypto({
+    slug: 'noliq',
+    name: 'Sin Liq',
+    totalAsk: 0,
+    totalBid: 0,
+    usdDepositMethod: 'cbu_ar',
+    isStale: false,
+    hasLiquidity: false,
+  });
+
+  const input = [
+    noLiq,
+    intlCheapest,
+    intlStale,
+    p2pMid,
+    cbuSubscription,
+    cbuStale,
+    cbuExpensive,
+    cbuCheap,
+  ];
+
+  // Modo estándar (USD): CBU / Local vigentes elegibles -> CBU plan faltante -> P2P -> Internacional -> Stale (CBU antes que Intl) -> Sin liquidez
+  expect(sortCryptoQuotes(input, 'usd', false, []).map((c) => c.slug)).toEqual([
+    'decrypto',
+    'fiwind',
+    'plan-ultra-usd',
+    'binancep2p',
+    'intl-cheap',
+    'cbu-stale',
+    'intl-stale',
+    'noliq',
+  ]);
+
+  // Con plan habilitado, el CBU del plan sube al tope de CBU / Local
+  expect(
+    sortCryptoQuotes(input, 'usd', false, ['ultra-plan']).map((c) => c.slug),
+  ).toEqual([
+    'plan-ultra-usd',
+    'decrypto',
+    'fiwind',
+    'binancep2p',
+    'intl-cheap',
+    'cbu-stale',
+    'intl-stale',
+    'noliq',
+  ]);
+
+  // Modo Mejores precios (USD): orden estricto por menor totalAsk sin priorizar método ni vigencia
+  expect(sortCryptoQuotes(input, 'usd', true, []).map((c) => c.slug)).toEqual([
+    'intl-stale',
+    'intl-cheap',
+    'cbu-stale',
+    'plan-ultra-usd',
+    'binancep2p',
+    'decrypto',
+    'fiwind',
+    'noliq',
+  ]);
+
+  // En ARS: no aplica prioridad de usdDepositMethod; ordena por vigencia/plan y mayor totalBid
+  expect(sortCryptoQuotes(input, 'ars', false, []).map((c) => c.slug)).toEqual([
+    'intl-cheap',
+    'binancep2p',
+    'fiwind',
+    'decrypto',
+    'plan-ultra-usd',
+    'intl-stale',
+    'cbu-stale',
+    'noliq',
+  ]);
+});
+
 test('horarios de Buenos Aires y bucketing de volumen USDT', () => {
   // 2026-12-04 14:00:00Z = 11:00 ART (viernes abierto)
   const fridayMorning = Date.parse('2026-12-04T14:00:00.000Z');

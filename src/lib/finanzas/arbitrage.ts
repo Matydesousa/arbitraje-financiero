@@ -1058,13 +1058,21 @@ export function sortCryptoQuotes(
     const price = priceOf(q);
     return q.hasLiquidity && Number.isFinite(price) && price > 0;
   };
+  const usdDepositRank = (q: CryptoQuote): number => {
+    if (market !== 'usd') return 0;
+    if (q.usdDepositMethod === 'cbu_ar') return 0;
+    if (q.usdDepositMethod === 'p2p') return 1;
+    return 2;
+  };
   const rank = (q: CryptoQuote): number => {
     const valid = isValid(q);
-    if (!valid) return 3;
+    const methodRank = usdDepositRank(q);
+    if (!valid) return 100 + methodRank;
     const eligible = isQuotePlanEligible(q, planSet);
-    if (!q.isStale && eligible) return 0;
-    if (!q.isStale) return 1;
-    return 2;
+    if (!q.isStale) {
+      return methodRank * 2 + (eligible ? 0 : 1);
+    }
+    return 10 + methodRank * 2 + (eligible ? 0 : 1);
   };
 
   return [...quotes].sort((a, b) => {

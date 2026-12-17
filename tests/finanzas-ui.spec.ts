@@ -2731,3 +2731,140 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
     'Todavía no hay chats ni grupos adheridos',
   );
 });
+
+test('cotizaciones de mercado USD: prioriza CBU / Local antes que P2P e Internacional', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const baseSnapshot = createMockSnapshot();
+  const snapshot: MarketSnapshot = {
+    ...baseSnapshot,
+    usdtUsd: [
+      {
+        slug: 'intl-barato',
+        name: 'Exchange Internacional',
+        ask: 1.005,
+        totalAsk: 1.005,
+        bid: 1.0,
+        totalBid: 1.0,
+        time: 1796398185,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'international',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://example.com/intl',
+      },
+      {
+        slug: 'binancep2p',
+        name: 'Binance P2P',
+        ask: 1.03,
+        totalAsk: 1.03,
+        bid: 1.02,
+        totalBid: 1.02,
+        time: 1796398185,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'p2p',
+        arsWithdrawMethod: 'p2p',
+        url: 'https://www.binance.com/',
+      },
+      {
+        slug: 'fiwind',
+        name: 'Fiwind',
+        ask: 1.06,
+        totalAsk: 1.06,
+        bid: 1.04,
+        totalBid: 1.04,
+        time: 1796398185,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.fiwind.io/',
+      },
+    ],
+    usdcUsd: [
+      {
+        slug: 'usdc-intl',
+        name: 'USDC Internacional',
+        ask: 1.002,
+        totalAsk: 1.002,
+        bid: 0.998,
+        totalBid: 0.998,
+        time: 1796398185,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'international',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://example.com/usdc-intl',
+      },
+      {
+        slug: 'fiwind-usdc',
+        name: 'Fiwind USDC',
+        ask: 1.045,
+        totalAsk: 1.045,
+        bid: 1.03,
+        totalBid: 1.03,
+        time: 1796398185,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.fiwind.io/',
+      },
+    ],
+  };
+
+  await page.route('**/api/finanzas/snapshot*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(snapshot),
+    }),
+  );
+  await page.route('**/api/finanzas/entities*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockEntities()),
+    }),
+  );
+  await page.route('**/api/finanzas/history*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockHistory()),
+    }),
+  );
+
+  await page.goto('/finanzas');
+
+  await page.getByRole('tab', { name: 'USDT / USD' }).click();
+  const usdtRows = page.locator('#fin-table-usdt-usd tbody tr');
+  await expect(usdtRows).toHaveCount(3);
+  await expect(usdtRows.nth(0)).toContainText('Fiwind');
+  await expect(usdtRows.nth(0)).toContainText('CBU / Local');
+  await expect(usdtRows.nth(1)).toContainText('Binance P2P');
+  await expect(usdtRows.nth(1)).toContainText('P2P');
+  await expect(usdtRows.nth(2)).toContainText('Exchange Internacional');
+  await expect(usdtRows.nth(2)).toContainText('Internacional');
+
+  await page.getByRole('tab', { name: 'USDC / USD' }).click();
+  const usdcRows = page.locator('#fin-table-usdc-usd tbody tr');
+  await expect(usdcRows).toHaveCount(2);
+  await expect(usdcRows.nth(0)).toContainText('Fiwind USDC');
+  await expect(usdcRows.nth(0)).toContainText('CBU / Local');
+  await expect(usdcRows.nth(1)).toContainText('USDC Internacional');
+  await expect(usdcRows.nth(1)).toContainText('Internacional');
+});
