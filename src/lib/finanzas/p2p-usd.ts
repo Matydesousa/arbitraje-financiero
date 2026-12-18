@@ -19,6 +19,38 @@ export const AR_LOCAL_USD_PAY_TYPES = [
 
 const AR_LOCAL_USD_PAY_TYPES_SET = new Set<string>(AR_LOCAL_USD_PAY_TYPES);
 
+/**
+ * Códigos oficiales en Bybit P2P (`queryAllPaymentList`) de medios bancarios /
+ * billeteras locales argentinas compatibles para USD CBU/CA:
+ * `196` Bank Transfer (Argentina), `123` Banco Brubank, `134` Ualá, `768` Naranja X.
+ */
+export const BYBIT_AR_LOCAL_USD_PAYMENTS = [
+  '196',
+  '123',
+  '134',
+  '768',
+] as const;
+
+/**
+ * Códigos oficiales en Bybit P2P para liquidación ARS local en Argentina:
+ * suma `129` Mercado Pago y `809` Personal Pay.
+ */
+export const BYBIT_AR_LOCAL_ARS_PAYMENTS = [
+  '196',
+  '123',
+  '129',
+  '134',
+  '768',
+  '809',
+] as const;
+
+const BYBIT_AR_LOCAL_USD_PAYMENTS_SET = new Set<string>(
+  BYBIT_AR_LOCAL_USD_PAYMENTS,
+);
+const BYBIT_AR_LOCAL_ARS_PAYMENTS_SET = new Set<string>(
+  BYBIT_AR_LOCAL_ARS_PAYMENTS,
+);
+
 export interface BinanceP2pLocalQuote {
   ask: number | null;
   bid: number | null;
@@ -47,6 +79,53 @@ interface ParsedLocalAd {
   availCoin: number;
   minUsd: number;
   maxUsd: number;
+}
+
+function selectBestUsdP2pPrice(
+  ads: ParsedLocalAd[],
+  targetUsd: number,
+  side: 'buy' | 'sell',
+): number | null {
+  if (ads.length === 0) return null;
+
+  // Orden natural por mejor precio según lado: BUY más barato primero; SELL más alto primero.
+  const sorted = [...ads].sort((a, b) =>
+    side === 'buy' ? a.price - b.price : b.price - a.price,
+  );
+
+  // Buscar primero el mejor anuncio cuyo rango [min, max] y liquidez cubran de una vez el monto.
+  const singleMatch = sorted.find(
+    (ad) =>
+      targetUsd >= ad.minUsd &&
+      targetUsd <= ad.maxUsd &&
+      ad.availCoin * ad.price >= targetUsd,
+  );
+  if (singleMatch) {
+    return Number(singleMatch.price.toFixed(4));
+  }
+
+  // Si ningún anuncio cubre todo el monto en 1 orden, promediar ponderado sobre los compatibles.
+  let remainingUsd = targetUsd;
+  let weightedPriceSum = 0;
+  let coveredUsd = 0;
+  for (const ad of sorted) {
+    if (remainingUsd <= 0) break;
+    if (ad.maxUsd < Math.min(targetUsd, 100)) continue;
+    const capUsd = Math.min(ad.availCoin * ad.price, ad.maxUsd);
+    if (capUsd <= 0) continue;
+    const takeUsd = Math.min(remainingUsd, capUsd);
+    weightedPriceSum += takeUsd * ad.price;
+    coveredUsd += takeUsd;
+    remainingUsd -= takeUsd;
+  }
+  if (coveredUsd > 0 && remainingUsd <= targetUsd * 0.25) {
+    return Number((weightedPriceSum / coveredUsd).toFixed(4));
+  }
+
+  // Respaldo: mejor anuncio local con al menos US$ 100 disponibles.
+  const fallback =
+    sorted.find((ad) => ad.availCoin * ad.price >= 100) ?? sorted[0];
+  return Number(fallback.price.toFixed(4));
 }
 
 /**
@@ -99,45 +178,75 @@ export function parseBinanceP2pLocalUsdPrice(
     ads.push({ price, availCoin, minUsd, maxUsd });
   }
 
-  if (ads.length === 0) return null;
+  return selectBestUsdP2pPrice(ads, targetUsd, options.side);
+}
 
-  // Orden natural por mejor precio según lado: BUY más barato primero; SELL más alto primero.
-  ads.sort((a, b) =>
-    options.side === 'buy' ? a.price - b.price : b.price - a.price,
-  );
+interface RawBybitP2pItem {
+  price?: unknown;
+  lastQuantity?: unknown;
+  minAmount?: unknown;
+  maxAmount?: unknown;
+  recentExecuteRate?: unknown;
+  recentOrderNum?: unknown;
+  authTag?: unknown;
+  payments?: unknown;
+}
 
-  // Buscar primero el mejor anuncio cuyo rango [min, max] y liquidez cubran de una vez el monto.
-  const singleMatch = ads.find(
-    (ad) =>
-      targetUsd >= ad.minUsd &&
-      targetUsd <= ad.maxUsd &&
-      ad.availCoin * ad.price >= targetUsd,
-  );
-  if (singleMatch) {
-    return Number(singleMatch.price.toFixed(4));
+function getBybitP2pItems(raw: unknown): RawBybitP2pItem[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const result = (raw as { result?: unknown }).result;
+  if (!result || typeof result !== 'object') return [];
+  const items = (result as { items?: unknown }).items;
+  return Array.isArray(items) ? (items as RawBybitP2pItem[]) : [];
+}
+
+/**
+ * Parsea anuncios de Bybit P2P (`/fiat/otc/item/online`) en USD filtrando
+ * exclusivamente códigos de pago bancarios locales argentinos.
+ */
+export function parseBybitP2pLocalUsdPrice(
+  raw: unknown,
+  options: { targetUsdAmount: number; side: 'buy' | 'sell' },
+): number | null {
+  const items = getBybitP2pItems(raw);
+  if (items.length === 0) return null;
+
+  const targetUsd = Number.isFinite(options.targetUsdAmount)
+    ? Math.max(50, options.targetUsdAmount)
+    : 1000;
+
+  const ads: ParsedLocalAd[] = [];
+  for (const item of items) {
+    const price = Number(item?.price);
+    const availCoin = Number(item?.lastQuantity);
+    if (
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isFinite(availCoin) ||
+      availCoin <= 0
+    ) {
+      continue;
+    }
+
+    const rate = Number(item?.recentExecuteRate);
+    if (Number.isFinite(rate) && rate > 0 && rate < 90) continue;
+
+    const payments = Array.isArray(item?.payments) ? item.payments : [];
+    const hasArLocalMethod = payments.some((p) =>
+      BYBIT_AR_LOCAL_USD_PAYMENTS_SET.has(String(p)),
+    );
+    if (!hasArLocalMethod) continue;
+
+    const rawMin = Number(item?.minAmount);
+    const rawMax = Number(item?.maxAmount);
+    const minUsd = Number.isFinite(rawMin) && rawMin > 0 ? rawMin : 0;
+    const maxUsd =
+      Number.isFinite(rawMax) && rawMax > 0 ? rawMax : availCoin * price;
+
+    ads.push({ price, availCoin, minUsd, maxUsd });
   }
 
-  // Si ningún anuncio cubre todo el monto en 1 orden, promediar ponderado sobre los compatibles.
-  let remainingUsd = targetUsd;
-  let weightedPriceSum = 0;
-  let coveredUsd = 0;
-  for (const ad of ads) {
-    if (remainingUsd <= 0) break;
-    if (ad.maxUsd < Math.min(targetUsd, 100)) continue;
-    const capUsd = Math.min(ad.availCoin * ad.price, ad.maxUsd);
-    if (capUsd <= 0) continue;
-    const takeUsd = Math.min(remainingUsd, capUsd);
-    weightedPriceSum += takeUsd * ad.price;
-    coveredUsd += takeUsd;
-    remainingUsd -= takeUsd;
-  }
-  if (coveredUsd > 0 && remainingUsd <= targetUsd * 0.25) {
-    return Number((weightedPriceSum / coveredUsd).toFixed(4));
-  }
-
-  // Respaldo: mejor anuncio local con al menos US$ 100 disponibles.
-  const fallback = ads.find((ad) => ad.availCoin * ad.price >= 100) ?? ads[0];
-  return Number(fallback.price.toFixed(4));
+  return selectBestUsdP2pPrice(ads, targetUsd, options.side);
 }
 
 function computeLocalCbuMedianAsk(quotes: CryptoQuote[]): number | null {
@@ -157,64 +266,95 @@ function computeLocalCbuMedianAsk(quotes: CryptoQuote[]): number | null {
   return vals[Math.floor(vals.length / 2)];
 }
 
+function upsertLocalP2pUsdQuote(
+  cloned: CryptoQuote[],
+  slug: string,
+  localQuote: BinanceP2pLocalQuote | null | undefined,
+  verifiedSlugs: Set<string>,
+  nowMs: number,
+) {
+  if (
+    !localQuote ||
+    typeof localQuote.ask !== 'number' ||
+    !Number.isFinite(localQuote.ask) ||
+    localQuote.ask <= 0
+  ) {
+    return;
+  }
+
+  const ask = Number(localQuote.ask.toFixed(4));
+  const idx = cloned.findIndex((q) => q.slug.toLowerCase() === slug);
+  const existingBid = idx >= 0 ? cloned[idx].totalBid : 0;
+  const bid =
+    typeof localQuote.bid === 'number' &&
+    Number.isFinite(localQuote.bid) &&
+    localQuote.bid > 0
+      ? Number(localQuote.bid.toFixed(4))
+      : existingBid > 0 && existingBid <= ask
+        ? existingBid
+        : 0;
+  const fetchedMs = localQuote.fetchedAtMs || nowMs;
+  const meta = getExchangeMeta(slug);
+  const nextQuote: CryptoQuote = {
+    slug,
+    name: idx >= 0 ? cloned[idx].name : meta.name,
+    ask,
+    totalAsk: ask,
+    bid,
+    totalBid: bid,
+    time: Math.floor(fetchedMs / 1000),
+    ageSeconds: 0,
+    isStale: false,
+    isAging: false,
+    hasLiquidity: true,
+    usdDepositMethod: 'p2p',
+    arsWithdrawMethod:
+      idx >= 0 ? cloned[idx].arsWithdrawMethod : meta.arsWithdrawMethod,
+    url: idx >= 0 ? cloned[idx].url : meta.url,
+  };
+
+  if (idx >= 0) {
+    cloned[idx] = nextQuote;
+  } else {
+    cloned.push(nextQuote);
+  }
+  verifiedSlugs.add(slug);
+}
+
 /**
- * Reemplaza `binancep2p` con el precio real filtrado a bancos locales AR cuando está
- * disponible y protege los cálculos frente a cotizaciones P2P contaminadas con precios de
+ * Reemplaza `binancep2p` y `bybitp2p` con el precio real filtrado a bancos locales AR cuando están
+ * disponibles y protege los cálculos frente a cotizaciones P2P contaminadas con precios de
  * billeteras internacionales (spread invertido o descuento anómalo frente al mercado CBU AR).
  */
 export function applyLocalArP2pUsdSanitization(params: {
   quotes: CryptoQuote[];
   binanceLocalArQuote?: BinanceP2pLocalQuote | null;
+  bybitLocalArQuote?: BinanceP2pLocalQuote | null;
   nowMs?: number;
 }): CryptoQuote[] {
-  const { quotes, binanceLocalArQuote, nowMs = Date.now() } = params;
+  const {
+    quotes,
+    binanceLocalArQuote,
+    bybitLocalArQuote,
+    nowMs = Date.now(),
+  } = params;
   const verifiedSlugs = new Set<string>();
   const cloned = quotes.map((q) => ({ ...q }));
 
-  if (
-    binanceLocalArQuote &&
-    typeof binanceLocalArQuote.ask === 'number' &&
-    Number.isFinite(binanceLocalArQuote.ask) &&
-    binanceLocalArQuote.ask > 0
-  ) {
-    const ask = Number(binanceLocalArQuote.ask.toFixed(4));
-    const idx = cloned.findIndex((q) => q.slug.toLowerCase() === 'binancep2p');
-    const existingBid = idx >= 0 ? cloned[idx].totalBid : 0;
-    const bid =
-      typeof binanceLocalArQuote.bid === 'number' &&
-      Number.isFinite(binanceLocalArQuote.bid) &&
-      binanceLocalArQuote.bid > 0
-        ? Number(binanceLocalArQuote.bid.toFixed(4))
-        : existingBid > 0 && existingBid <= ask
-          ? existingBid
-          : 0;
-    const fetchedMs = binanceLocalArQuote.fetchedAtMs || nowMs;
-    const meta = getExchangeMeta('binancep2p');
-    const nextQuote: CryptoQuote = {
-      slug: 'binancep2p',
-      name: idx >= 0 ? cloned[idx].name : meta.name,
-      ask,
-      totalAsk: ask,
-      bid,
-      totalBid: bid,
-      time: Math.floor(fetchedMs / 1000),
-      ageSeconds: 0,
-      isStale: false,
-      isAging: false,
-      hasLiquidity: true,
-      usdDepositMethod: 'p2p',
-      arsWithdrawMethod:
-        idx >= 0 ? cloned[idx].arsWithdrawMethod : meta.arsWithdrawMethod,
-      url: idx >= 0 ? cloned[idx].url : meta.url,
-    };
-
-    if (idx >= 0) {
-      cloned[idx] = nextQuote;
-    } else {
-      cloned.push(nextQuote);
-    }
-    verifiedSlugs.add('binancep2p');
-  }
+  upsertLocalP2pUsdQuote(
+    cloned,
+    'binancep2p',
+    binanceLocalArQuote,
+    verifiedSlugs,
+    nowMs,
+  );
+  upsertLocalP2pUsdQuote(
+    cloned,
+    'bybitp2p',
+    bybitLocalArQuote,
+    verifiedSlugs,
+    nowMs,
+  );
 
   const localCbuMedian = computeLocalCbuMedianAsk(cloned);
 
@@ -400,55 +540,148 @@ export function parseBinanceP2pLocalArsPrice(
   return { bid, totalBid };
 }
 
+/**
+ * Parsea anuncios de Bybit P2P (`/fiat/otc/item/online`) en ARS filtrando
+ * medios locales argentinos, tasa de finalización >= 90 % y liquidez real para
+ * el capital objetivo (Bybit P2P cobra 0 % de comisión taker).
+ */
+export function parseBybitP2pLocalArsPrice(
+  raw: unknown,
+  options: { targetArsAmount: number },
+): { bid: number; totalBid: number } | null {
+  const items = getBybitP2pItems(raw);
+  if (items.length === 0) return null;
+
+  const targetArs = Number.isFinite(options.targetArsAmount)
+    ? Math.max(10_000, options.targetArsAmount)
+    : 1_000_000;
+
+  const ads: ParsedLocalArsAd[] = [];
+  for (const item of items) {
+    const price = Number(item?.price);
+    const availCoin = Number(item?.lastQuantity);
+    if (
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isFinite(availCoin) ||
+      availCoin <= 0
+    ) {
+      continue;
+    }
+
+    const payments = Array.isArray(item?.payments) ? item.payments : [];
+    const hasArLocalMethod = payments.some((p) =>
+      BYBIT_AR_LOCAL_ARS_PAYMENTS_SET.has(String(p)),
+    );
+    if (!hasArLocalMethod) continue;
+
+    const rawRate = Number(item?.recentExecuteRate);
+    const finishRate = Number.isFinite(rawRate) ? rawRate / 100 : 1;
+    if (finishRate < 0.9) continue;
+
+    const authTags = Array.isArray(item?.authTag) ? item.authTag : [];
+    const recentOrderNum = Number(item?.recentOrderNum) || 0;
+    const isVerified = authTags.length > 0 || recentOrderNum >= 30;
+
+    const rawMin = Number(item?.minAmount);
+    const rawMax = Number(item?.maxAmount);
+    const minArs = Number.isFinite(rawMin) && rawMin > 0 ? rawMin : 0;
+    const maxArs =
+      Number.isFinite(rawMax) && rawMax > 0 ? rawMax : availCoin * price;
+
+    ads.push({
+      price,
+      availCoin,
+      minArs,
+      maxArs,
+      isMerchant: isVerified,
+      finishRate,
+    });
+  }
+
+  if (ads.length === 0) return null;
+
+  const verifiedAds = ads.filter((a) => a.isMerchant);
+  const pool =
+    verifiedAds.length > 0
+      ? verifiedAds
+      : ads.filter((a) => a.finishRate >= 0.95);
+  const rawPrice = selectBestArsP2pPrice(pool, targetArs);
+  if (rawPrice === null || !Number.isFinite(rawPrice) || rawPrice <= 0) {
+    return null;
+  }
+
+  const bid = Number(rawPrice.toFixed(4));
+  return { bid, totalBid: bid };
+}
+
+function upsertLocalArsP2pQuote(
+  cloned: CryptoQuote[],
+  slug: string,
+  localArsQuote: BinanceP2pLocalArsQuote | null | undefined,
+  nowMs: number,
+) {
+  if (
+    !localArsQuote ||
+    typeof localArsQuote.totalBid !== 'number' ||
+    !Number.isFinite(localArsQuote.totalBid) ||
+    localArsQuote.totalBid <= 0
+  ) {
+    return;
+  }
+
+  const bid =
+    typeof localArsQuote.bid === 'number' &&
+    Number.isFinite(localArsQuote.bid) &&
+    localArsQuote.bid > 0
+      ? Number(localArsQuote.bid.toFixed(4))
+      : Number(localArsQuote.totalBid.toFixed(4));
+  const totalBid = Number(localArsQuote.totalBid.toFixed(4));
+  const idx = cloned.findIndex((q) => q.slug.toLowerCase() === slug);
+  const existing = idx >= 0 ? cloned[idx] : null;
+  const fetchedMs = localArsQuote.fetchedAtMs || nowMs;
+  const meta = getExchangeMeta(slug);
+
+  const nextQuote: CryptoQuote = {
+    slug,
+    name: existing?.name ?? meta.name,
+    ask: existing?.ask ?? 0,
+    totalAsk: existing?.totalAsk ?? 0,
+    bid,
+    totalBid,
+    time: Math.floor(fetchedMs / 1000),
+    ageSeconds: 0,
+    isStale: false,
+    isAging: false,
+    hasLiquidity: true,
+    usdDepositMethod: existing?.usdDepositMethod ?? meta.usdDepositMethod,
+    arsWithdrawMethod: 'p2p',
+    url: existing?.url ?? meta.url,
+  };
+
+  if (idx >= 0) {
+    cloned[idx] = nextQuote;
+  } else {
+    cloned.push(nextQuote);
+  }
+}
+
 export function applyBinanceP2pArsSanitization(params: {
   quotes: CryptoQuote[];
   binanceLocalArsQuote?: BinanceP2pLocalArsQuote | null;
+  bybitLocalArsQuote?: BinanceP2pLocalArsQuote | null;
   nowMs?: number;
 }): CryptoQuote[] {
-  const { quotes, binanceLocalArsQuote, nowMs = Date.now() } = params;
+  const {
+    quotes,
+    binanceLocalArsQuote,
+    bybitLocalArsQuote,
+    nowMs = Date.now(),
+  } = params;
   const cloned = quotes.map((q) => ({ ...q }));
 
-  if (
-    binanceLocalArsQuote &&
-    typeof binanceLocalArsQuote.totalBid === 'number' &&
-    Number.isFinite(binanceLocalArsQuote.totalBid) &&
-    binanceLocalArsQuote.totalBid > 0
-  ) {
-    const bid =
-      typeof binanceLocalArsQuote.bid === 'number' &&
-      Number.isFinite(binanceLocalArsQuote.bid) &&
-      binanceLocalArsQuote.bid > 0
-        ? Number(binanceLocalArsQuote.bid.toFixed(4))
-        : Number(binanceLocalArsQuote.totalBid.toFixed(4));
-    const totalBid = Number(binanceLocalArsQuote.totalBid.toFixed(4));
-    const idx = cloned.findIndex((q) => q.slug.toLowerCase() === 'binancep2p');
-    const existing = idx >= 0 ? cloned[idx] : null;
-    const fetchedMs = binanceLocalArsQuote.fetchedAtMs || nowMs;
-    const meta = getExchangeMeta('binancep2p');
-
-    const nextQuote: CryptoQuote = {
-      slug: 'binancep2p',
-      name: existing?.name ?? meta.name,
-      ask: existing?.ask ?? 0,
-      totalAsk: existing?.totalAsk ?? 0,
-      bid,
-      totalBid,
-      time: Math.floor(fetchedMs / 1000),
-      ageSeconds: 0,
-      isStale: false,
-      isAging: false,
-      hasLiquidity: true,
-      usdDepositMethod: existing?.usdDepositMethod ?? meta.usdDepositMethod,
-      arsWithdrawMethod: 'p2p',
-      url: existing?.url ?? meta.url,
-    };
-
-    if (idx >= 0) {
-      cloned[idx] = nextQuote;
-    } else {
-      cloned.push(nextQuote);
-    }
-  }
+  upsertLocalArsP2pQuote(cloned, 'binancep2p', binanceLocalArsQuote, nowMs);
+  upsertLocalArsP2pQuote(cloned, 'bybitp2p', bybitLocalArsQuote, nowMs);
 
   cloned.sort((a, b) => {
     if (a.hasLiquidity !== b.hasLiquidity) return a.hasLiquidity ? -1 : 1;

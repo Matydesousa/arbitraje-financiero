@@ -34,7 +34,7 @@ import { createWhatsappAlertsController } from './finance-alerts';
 import { createEntitiesController } from './finance-entities';
 import { createHistoryController } from './finance-history';
 
-const AUTO_REFRESH_SECONDS = 60;
+const AUTO_REFRESH_SECONDS = 30;
 
 type FinanzasSection = 'mercado' | 'entidades' | 'historico';
 

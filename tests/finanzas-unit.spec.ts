@@ -52,11 +52,21 @@ import {
 } from '../src/lib/finanzas/history';
 import { computeHotEntitiesRanking } from '../src/lib/finanzas/hot-ranking';
 import {
+  applyDirectSpotArsEnrichment,
+  mergeComparaDolarCryptoArs,
+  mergeOfficialUsdWithBancostodos,
+  parseBinanceSpotBookTickers,
+  parseBitsoTicker,
+  parseRipioTradeTickers,
+} from '../src/lib/finanzas/market-enrichment';
+import {
   applyArqDualStablecoinEnrichment,
   applyBinanceP2pArsSanitization,
   applyLocalArP2pUsdSanitization,
   parseBinanceP2pLocalArsPrice,
   parseBinanceP2pLocalUsdPrice,
+  parseBybitP2pLocalArsPrice,
+  parseBybitP2pLocalUsdPrice,
 } from '../src/lib/finanzas/p2p-usd';
 import {
   DEFAULT_WHATSAPP_ALERT_PREFERENCES,
@@ -4431,4 +4441,259 @@ test('planes por suscripción en dólar oficial y cripto: Brubank normal + Ultra
   });
   expect(alertEnabled.withP2p?.bank.slug).toBe('brubank-ultra');
   expect(alertEnabled.withP2p?.sellUsdt.slug).toBe('astropay-infinite');
+});
+
+test('fusión multi-fuente: bancostodos (excluye Prex), Spot directo (Binance/Ripio/Bitso), Bybit P2P y ComparaDólar cripto', () => {
+  // Viernes 13:00 ART = 16:00Z
+  const nowMs = Date.parse('2026-12-18T16:00:00.000Z');
+  const nowSec = Math.floor(nowMs / 1000);
+
+  // 1. Dólar Oficial: bancostodos reemplaza stale en ComparaDólar, agrega bancos regulados frescos, descarta viejos (> 1 h) y excluye Prex
+  const cdQuotes = [
+    makeBank({
+      slug: 'banco-supervielle',
+      name: 'Banco Supervielle',
+      ask: 1575.5,
+      isStale: true,
+      ageSeconds: 9000,
+    }),
+    makeBank({
+      slug: 'banco-nacion',
+      name: 'Banco Nación',
+      ask: 1645,
+      isStale: false,
+      ageSeconds: 120,
+    }),
+  ];
+
+  const mergedOfficial = mergeOfficialUsdWithBancostodos({
+    officialUsd: cdQuotes,
+    bancostodos: {
+      prex: { ask: 1630, bid: 1620, time: nowSec - 300 },
+      supervielle: { ask: 1649.5, bid: 1594.5, time: nowSec - 600 },
+      bna: { ask: 1648, bid: 1595, time: nowSec - 1200 },
+      comafi: { ask: 1655, bid: 1605, time: nowSec - 900 },
+      plazacambio: { ask: 1640, bid: 1595, time: nowSec - 600 },
+      galicia: { ask: 1470, bid: 1420, time: nowSec - 86_400 },
+    },
+    nowMs,
+  });
+
+  expect(mergedOfficial.some((b) => b.slug === 'prex')).toBe(false);
+  expect(mergedOfficial.some((b) => b.slug.includes('galicia'))).toBe(false);
+  expect(
+    mergedOfficial.filter((b) => b.slug === 'banco-supervielle'),
+  ).toHaveLength(1);
+  const supervielle = mergedOfficial.find(
+    (b) => b.slug === 'banco-supervielle',
+  )!;
+  expect(supervielle.ask).toBe(1649.5);
+  expect(supervielle.isStale).toBe(false);
+  // BNA más reciente en ComparaDólar no se pisa con el más viejo de bancostodos
+  expect(mergedOfficial.find((b) => b.slug === 'banco-nacion')!.ask).toBe(1645);
+  const comafi = mergedOfficial.find((b) => b.slug === 'banco-comafi')!;
+  expect(comafi.ask).toBe(1655);
+  expect(comafi.marketStatus).toBe('open');
+  expect(comafi.hoursLabel).toBe('10:00–15:00 ART');
+  expect(
+    mergedOfficial.find((b) => b.slug === 'plaza-cambio')!.marketStatus,
+  ).toBe('open');
+
+  // 2. Spot directo (Binance, Ripio Trade, Bitso): conserva multiplicadores reales de comisión sin inflar totalBid
+  const parsedBinance = parseBinanceSpotBookTickers([
+    { symbol: 'USDTARS', askPrice: '1750.00', bidPrice: '1748.00' },
+    { symbol: 'USDCARS', askPrice: '1752.00', bidPrice: '1750.00' },
+  ]);
+  const parsedRipio = parseRipioTradeTickers({
+    data: [
+      { pair: 'USDT_ARS', ask: 1751, bid: 1749, is_frozen: false },
+      { pair: 'USDC_ARS', ask: 1754, bid: 1751, is_frozen: false },
+    ],
+  });
+  const parsedBitso = parseBitsoTicker({
+    payload: { book: 'usdt_ars', ask: '1753.00', bid: '1750.00' },
+  });
+
+  expect(parsedBinance.usdtArs).toEqual({ ask: 1750, bid: 1748 });
+  expect(parsedBinance.usdcArs).toEqual({ ask: 1752, bid: 1750 });
+  expect(parsedRipio.usdcArs).toEqual({ ask: 1754, bid: 1751 });
+  expect(parsedBitso).toEqual({ ask: 1753, bid: 1750 });
+
+  const spotEnrichedUsdt = applyDirectSpotArsEnrichment({
+    quotes: [
+      makeCrypto({
+        slug: 'binance',
+        name: 'Binance',
+        ask: 1744,
+        totalAsk: 1745.744, // +0.1%
+        bid: 1743,
+        totalBid: 1725.57, // -1.0% retiro ARS
+      }),
+    ],
+    directSpot: {
+      binance: parsedBinance.usdtArs,
+      ripioexchange: parsedRipio.usdtArs,
+      bitsoalpha: parsedBitso,
+    },
+    nowMs,
+  });
+
+  expect(spotEnrichedUsdt.updatedSlugs).toEqual([
+    'binance',
+    'ripioexchange',
+    'bitsoalpha',
+  ]);
+  const bnQuote = spotEnrichedUsdt.quotes.find((q) => q.slug === 'binance')!;
+  expect(bnQuote.bid).toBe(1748);
+  expect(bnQuote.totalBid).toBeLessThan(1735); // Mantiene comisión ~1 %, no infla al spot bruto 1748
+  expect(bnQuote.totalBid).toBeCloseTo(1730.52, 1);
+
+  const rpQuote = spotEnrichedUsdt.quotes.find(
+    (q) => q.slug === 'ripioexchange',
+  )!;
+  expect(rpQuote.bid).toBe(1749);
+  expect(rpQuote.totalBid).toBeCloseTo(1749 * 0.995, 2);
+
+  // 3. Bybit P2P directo: filtra exclusivamente códigos bancarios locales AR y excluye pagos internacionales
+  const bybitUsdAsk = parseBybitP2pLocalUsdPrice(
+    {
+      result: {
+        items: [
+          {
+            price: '0.800',
+            lastQuantity: '2000',
+            minAmount: '100',
+            maxAmount: '2000',
+            recentExecuteRate: 99,
+            payments: ['14', '40'], // Bank Transfer ruso / internacional -> fuera
+          },
+          {
+            price: '1.045',
+            lastQuantity: '1500',
+            minAmount: '100',
+            maxAmount: '1500',
+            recentExecuteRate: 98,
+            payments: ['196', '123'], // Bank Transfer (Argentina) / Brubank -> entra
+          },
+        ],
+      },
+    },
+    { targetUsdAmount: 600, side: 'buy' },
+  );
+  expect(bybitUsdAsk).toBe(1.045);
+
+  const bybitArsBid = parseBybitP2pLocalArsPrice(
+    {
+      result: {
+        items: [
+          {
+            price: '1765',
+            lastQuantity: '2000',
+            minAmount: '100000',
+            maxAmount: '3000000',
+            recentExecuteRate: 99,
+            authTag: ['GA'],
+            payments: ['129', '196'], // Mercado Pago / Bank Transfer (Argentina)
+          },
+        ],
+      },
+    },
+    { targetArsAmount: 1_000_000 },
+  );
+  expect(bybitArsBid).toEqual({ bid: 1765, totalBid: 1765 });
+
+  const usdSanitized = applyLocalArP2pUsdSanitization({
+    quotes: [
+      makeCrypto({
+        slug: 'fiwind',
+        totalAsk: 1.06,
+        totalBid: 1.04,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    bybitLocalArQuote: {
+      ask: bybitUsdAsk!,
+      bid: 1.03,
+      fetchedAtMs: nowMs,
+    },
+    nowMs,
+  });
+  const bybitUsdRow = usdSanitized.find((q) => q.slug === 'bybitp2p')!;
+  expect(bybitUsdRow.usdDepositMethod).toBe('p2p');
+  expect(bybitUsdRow.totalAsk).toBe(1.045);
+
+  // 4. Fusión ComparaDólar cripto sobre CriptoYa: sin duplicar alias, respeta protegidos y filtra anomalías/condiciones
+  const arsMerged = mergeComparaDolarCryptoArs({
+    quotes: [
+      ...spotEnrichedUsdt.quotes,
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        bid: 1732,
+        totalBid: 1732,
+        time: nowSec - 120,
+      }),
+    ],
+    comparaDolarItems: [
+      {
+        slug: 'binance',
+        ask: 1800,
+        totalAsk: 1800,
+        bid: 1795,
+        totalBid: 1795, // Protegido por Spot directo -> ignorado
+        time: new Date(nowMs - 5_000).toISOString(),
+        stale: false,
+      },
+      {
+        slug: 'fiwind-cripto',
+        ask: 1749,
+        totalAsk: 1749,
+        bid: 1736,
+        totalBid: 1736, // Alias de `fiwind`, más fresco (> 30 s) -> actualiza sin duplicar
+        time: new Date(nowMs - 10_000).toISOString(),
+        stale: false,
+      },
+      {
+        slug: 'saldoar',
+        ask: 1748,
+        totalAsk: 1748,
+        bid: 1720,
+        totalBid: 1720, // Nuevo respecto a CriptoYa -> agrega como `saldo`
+        time: new Date(nowMs - 10_000).toISOString(),
+        stale: false,
+      },
+      {
+        slug: 'pluscrypto',
+        ask: 1590,
+        totalAsk: 1590,
+        bid: 1550,
+        totalBid: 1550, // Omitido/anómalo
+        time: new Date(nowMs - 10_000).toISOString(),
+        stale: false,
+      },
+      {
+        slug: 'eluter',
+        ask: 1762,
+        totalAsk: 1762,
+        bid: 1724,
+        totalBid: 1724,
+        conditions: 'Solo cuentas empresa', // Condicionado -> omitido
+        time: new Date(nowMs - 10_000).toISOString(),
+        stale: false,
+      },
+    ],
+    protectedSlugs: spotEnrichedUsdt.updatedSlugs,
+    nowMs,
+  });
+
+  expect(arsMerged.find((q) => q.slug === 'binance')!.totalBid).toBeCloseTo(
+    1730.52,
+    1,
+  );
+  expect(arsMerged.filter((q) => q.slug === 'fiwind')).toHaveLength(1);
+  expect(arsMerged.some((q) => q.slug === 'fiwind-cripto')).toBe(false);
+  expect(arsMerged.find((q) => q.slug === 'fiwind')!.totalBid).toBe(1736);
+  expect(arsMerged.some((q) => q.slug === 'saldo')).toBe(true);
+  expect(arsMerged.some((q) => q.slug === 'eluter')).toBe(false);
+  expect(arsMerged.some((q) => q.slug === 'pluscrypto')).toBe(false);
 });
