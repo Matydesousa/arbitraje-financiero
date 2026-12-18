@@ -149,17 +149,17 @@ export function initializeFinanceDashboard(): void {
   const presetBtns = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-capital-preset]'),
   );
-  const filterOperable = document.getElementById(
-    'fin-filter-operable',
-  ) as HTMLInputElement | null;
   const filterP2p = document.getElementById(
     'fin-filter-p2p',
   ) as HTMLInputElement | null;
   const filterProfitable = document.getElementById(
     'fin-filter-profitable',
   ) as HTMLInputElement | null;
-  const filterIncompatible = document.getElementById(
-    'fin-filter-incompatible',
+  const filterSubscriptions = document.getElementById(
+    'fin-filter-subscriptions',
+  ) as HTMLInputElement | null;
+  const filterMyPlatforms = document.getElementById(
+    'fin-filter-my-platforms',
   ) as HTMLInputElement | null;
 
   const banksListEl = document.getElementById('fin-banks-list');
@@ -224,10 +224,10 @@ export function initializeFinanceDashboard(): void {
     !logoutBtn ||
     !alertsEl ||
     !capitalInput ||
-    !filterOperable ||
     !filterP2p ||
     !filterProfitable ||
-    !filterIncompatible ||
+    !filterSubscriptions ||
+    !filterMyPlatforms ||
     !bestContainer ||
     !oppsContainer ||
     !tableOficialEl ||
@@ -249,6 +249,12 @@ export function initializeFinanceDashboard(): void {
   let lastFetchCompletedAt = 0;
   let capitalDebounceTimer: number | null = null;
   let activeFetchController: AbortController | null = null;
+  let lastPlatformCounts: {
+    totalBanks: number;
+    totalExchanges: number;
+    selectedBanksCount: number;
+    selectedExchangesCount: number;
+  } | null = null;
 
   const entitiesController = createEntitiesController({
     locale,
@@ -279,6 +285,8 @@ export function initializeFinanceDashboard(): void {
         prefs.selectedExchanges = Array.from(next);
       }
       if (changed) {
+        prefs.useMyPlatformsOnly = true;
+        syncQuickFiltersUi();
         savePreferences(prefs);
         if (snapshot) buildPlatformSelectors(snapshot);
         entitiesController.syncSelectedPlatforms(
@@ -313,10 +321,29 @@ export function initializeFinanceDashboard(): void {
   capitalInput.value = new Intl.NumberFormat('es-AR', {
     maximumFractionDigits: 2,
   }).format(prefs.capitalArs);
-  filterOperable.checked = prefs.onlyOperableNow;
-  filterP2p.checked = prefs.includeP2p;
-  filterProfitable.checked = prefs.onlyProfitable;
-  filterIncompatible.checked = prefs.includeIncompatible;
+  function getAllDiscoveredPlanIds(current: MarketSnapshot | null): string[] {
+    if (!current) return [];
+    const allCryptoQuotes = [
+      ...current.usdtUsd,
+      ...current.usdtArs,
+      ...(current.usdcUsd ?? []),
+      ...(current.usdcArs ?? []),
+    ];
+    return discoverSubscriptionPlans(current.officialUsd, allCryptoQuotes).map(
+      (p) => p.id,
+    );
+  }
+  function syncQuickFiltersUi() {
+    if (filterP2p) filterP2p.checked = prefs.includeP2p;
+    if (filterProfitable) filterProfitable.checked = prefs.onlyProfitable;
+    if (filterSubscriptions) {
+      filterSubscriptions.checked = prefs.enabledPlans.length > 0;
+    }
+    if (filterMyPlatforms) {
+      filterMyPlatforms.checked = prefs.useMyPlatformsOnly;
+    }
+  }
+  syncQuickFiltersUi();
 
   function syncPresetButtons() {
     for (const btn of presetBtns) {
@@ -586,6 +613,7 @@ export function initializeFinanceDashboard(): void {
           if (checkbox.checked) next.add(plan.id);
           else next.delete(plan.id);
           prefs.enabledPlans = Array.from(next);
+          syncQuickFiltersUi();
           savePreferences(prefs);
           alertsController.syncCurrentPlatforms({
             selectedBanks: prefs.selectedBanks,
@@ -602,6 +630,7 @@ export function initializeFinanceDashboard(): void {
         plansListEl.appendChild(label);
       }
     }
+    syncQuickFiltersUi();
   }
 
   function updatePlatformsSummary(
@@ -610,7 +639,22 @@ export function initializeFinanceDashboard(): void {
     selectedBanksCount: number,
     selectedExchangesCount: number,
   ) {
+    lastPlatformCounts = {
+      totalBanks,
+      totalExchanges,
+      selectedBanksCount,
+      selectedExchangesCount,
+    };
     if (!platformsSummaryEl) return;
+    if (
+      !prefs.useMyPlatformsOnly &&
+      (prefs.selectedBanks !== null || prefs.selectedExchanges !== null)
+    ) {
+      platformsSummaryEl.textContent = isEn
+        ? `Paused · full market (${selectedBanksCount}/${totalBanks} banks · ${selectedExchangesCount}/${totalExchanges} exchanges)`
+        : `Pausado · todo el mercado (${selectedBanksCount}/${totalBanks} bancos · ${selectedExchangesCount}/${totalExchanges} exchanges)`;
+      return;
+    }
     if (prefs.selectedBanks === null && prefs.selectedExchanges === null) {
       platformsSummaryEl.textContent = isEn
         ? `All enabled (${totalBanks} banks · ${totalExchanges} exchanges)`
@@ -643,6 +687,8 @@ export function initializeFinanceDashboard(): void {
       checkedExchanges.length === exchangeBoxes.length
         ? null
         : checkedExchanges;
+    prefs.useMyPlatformsOnly = true;
+    syncQuickFiltersUi();
     savePreferences(prefs);
     updatePlatformsSummary(
       bankBoxes.length,
@@ -1664,15 +1710,17 @@ export function initializeFinanceDashboard(): void {
       options: {
         capitalArs: prefs.capitalArs,
         selectedBanks:
-          prefs.selectedBanks === null ? undefined : prefs.selectedBanks,
+          prefs.useMyPlatformsOnly && prefs.selectedBanks !== null
+            ? prefs.selectedBanks
+            : undefined,
         selectedExchanges:
-          prefs.selectedExchanges === null
-            ? undefined
-            : prefs.selectedExchanges,
+          prefs.useMyPlatformsOnly && prefs.selectedExchanges !== null
+            ? prefs.selectedExchanges
+            : undefined,
         enabledPlans: prefs.enabledPlans,
-        onlyOperableNow: prefs.onlyOperableNow,
+        onlyOperableNow: true,
         includeP2p: prefs.includeP2p,
-        includeIncompatible: prefs.includeIncompatible,
+        includeIncompatible: false,
         maxResults: 80,
       },
     }).map((opp) => {
@@ -1991,11 +2039,7 @@ export function initializeFinanceDashboard(): void {
 
   const syncFilterCheckbox = (
     input: HTMLInputElement,
-    key:
-      | 'onlyOperableNow'
-      | 'includeP2p'
-      | 'onlyProfitable'
-      | 'includeIncompatible',
+    key: 'includeP2p' | 'onlyProfitable',
   ) => {
     input.addEventListener('change', () => {
       prefs[key] = input.checked;
@@ -2003,14 +2047,50 @@ export function initializeFinanceDashboard(): void {
       recomputeAndRender();
     });
   };
-  syncFilterCheckbox(filterOperable, 'onlyOperableNow');
   syncFilterCheckbox(filterP2p, 'includeP2p');
   syncFilterCheckbox(filterProfitable, 'onlyProfitable');
-  syncFilterCheckbox(filterIncompatible, 'includeIncompatible');
+
+  filterSubscriptions.addEventListener('change', () => {
+    prefs.enabledPlans = filterSubscriptions.checked
+      ? getAllDiscoveredPlanIds(snapshot)
+      : [];
+    savePreferences(prefs);
+    if (plansListEl) {
+      const enabledSet = new Set(prefs.enabledPlans);
+      for (const cb of plansListEl.querySelectorAll<HTMLInputElement>(
+        'input[type="checkbox"]',
+      )) {
+        cb.checked = enabledSet.has(cb.value);
+      }
+    }
+    alertsController.syncCurrentPlatforms({
+      selectedBanks: prefs.selectedBanks,
+      selectedExchanges: prefs.selectedExchanges,
+      enabledPlans: prefs.enabledPlans,
+    });
+    renderMarketTables();
+    recomputeAndRender();
+  });
+
+  filterMyPlatforms.addEventListener('change', () => {
+    prefs.useMyPlatformsOnly = filterMyPlatforms.checked;
+    savePreferences(prefs);
+    if (lastPlatformCounts) {
+      updatePlatformsSummary(
+        lastPlatformCounts.totalBanks,
+        lastPlatformCounts.totalExchanges,
+        lastPlatformCounts.selectedBanksCount,
+        lastPlatformCounts.selectedExchangesCount,
+      );
+    }
+    recomputeAndRender();
+  });
 
   selectAllBtn?.addEventListener('click', () => {
     prefs.selectedBanks = null;
     prefs.selectedExchanges = null;
+    prefs.useMyPlatformsOnly = true;
+    syncQuickFiltersUi();
     savePreferences(prefs);
     if (snapshot) buildPlatformSelectors(snapshot);
     entitiesController.syncSelectedPlatforms(null, null);
@@ -2042,6 +2122,8 @@ export function initializeFinanceDashboard(): void {
       ),
     );
     prefs.selectedExchanges = localExchanges;
+    prefs.useMyPlatformsOnly = true;
+    syncQuickFiltersUi();
     savePreferences(prefs);
     buildPlatformSelectors(snapshot);
     entitiesController.syncSelectedPlatforms(null, localExchanges);
@@ -2056,6 +2138,8 @@ export function initializeFinanceDashboard(): void {
   selectNoneBtn?.addEventListener('click', () => {
     prefs.selectedBanks = [];
     prefs.selectedExchanges = [];
+    prefs.useMyPlatformsOnly = true;
+    syncQuickFiltersUi();
     savePreferences(prefs);
     if (snapshot) buildPlatformSelectors(snapshot);
     entitiesController.syncSelectedPlatforms([], []);

@@ -2868,3 +2868,189 @@ test('cotizaciones de mercado USD: prioriza CBU / Local antes que P2P e Internac
   await expect(usdcRows.nth(1)).toContainText('USDC Internacional');
   await expect(usdcRows.nth(1)).toContainText('Internacional');
 });
+
+test('accesos rápidos de Mercado: switch P2P destacado, suscripciones pagas, pausa de Mis plataformas y sin controles obsoletos', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const baseSnapshot = createMockSnapshot();
+  const snapshot: MarketSnapshot = {
+    ...baseSnapshot,
+    officialUsd: [
+      ...baseSnapshot.officialUsd,
+      {
+        slug: 'brubank-ultra',
+        name: 'Brubank (Plan Ultra)',
+        ask: 1580,
+        bid: 1550,
+        isBank: true,
+        is24x7: true,
+        hours: null,
+        hoursLabel: '24/7',
+        marketStatus: 'open',
+        lastSeenAt: baseSnapshot.fetchedAt,
+        ageSeconds: 10,
+        isStale: false,
+        url: 'https://www.brubank.com/',
+        quoteTier: 'subscription',
+        requiredPlanId: 'brubank-ultra',
+        tierLabelEs: 'Plan Ultra',
+        tierLabelEn: 'Ultra Plan',
+      },
+      {
+        slug: 'reba',
+        name: 'Reba',
+        ask: 1605,
+        bid: 1580,
+        isBank: true,
+        is24x7: true,
+        hours: null,
+        hoursLabel: '24/7',
+        marketStatus: 'open',
+        lastSeenAt: baseSnapshot.fetchedAt,
+        ageSeconds: 15,
+        isStale: false,
+        url: 'https://www.reba.com.ar/',
+      },
+      {
+        slug: 'galicia-caro',
+        name: 'Banco Galicia',
+        ask: 1710,
+        bid: 1660,
+        isBank: true,
+        is24x7: true,
+        hours: null,
+        hoursLabel: '24/7',
+        marketStatus: 'open',
+        lastSeenAt: baseSnapshot.fetchedAt,
+        ageSeconds: 15,
+        isStale: false,
+        url: 'https://www.galicia.ar/',
+      },
+    ],
+    usdtArs: [
+      ...baseSnapshot.usdtArs,
+      {
+        slug: 'binancep2p',
+        name: 'Binance P2P',
+        ask: 1805,
+        totalAsk: 1805,
+        bid: 1790,
+        totalBid: 1790,
+        time: 1796398185,
+        ageSeconds: 15,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'p2p',
+        arsWithdrawMethod: 'p2p',
+        url: 'https://www.binance.com/',
+      },
+    ],
+    usdtFees: {
+      ...baseSnapshot.usdtFees,
+      binancep2p: { POLYGON: { withdraw: 0.5, time: 1796398100 } },
+    },
+  };
+
+  await page.route('**/api/finanzas/snapshot*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(snapshot),
+    }),
+  );
+  await page.route('**/api/finanzas/entities*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockEntities()),
+    }),
+  );
+  await page.route('**/api/finanzas/history*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockHistory()),
+    }),
+  );
+
+  await page.goto('/finanzas');
+
+  // Controles obsoletos eliminados y nuevos accesos rápidos presentes
+  await expect(page.locator('#fin-filter-operable')).toHaveCount(0);
+  await expect(page.locator('#fin-filter-incompatible')).toHaveCount(0);
+
+  const p2pSwitch = page.locator('#fin-filter-p2p');
+  const profitableCb = page.locator('#fin-filter-profitable');
+  const subsCb = page.locator('#fin-filter-subscriptions');
+  const myPlatformsCb = page.locator('#fin-filter-my-platforms');
+
+  await expect(p2pSwitch).toHaveAttribute('role', 'switch');
+  await expect(p2pSwitch).toBeChecked();
+  await expect(profitableCb).not.toBeChecked();
+  await expect(subsCb).not.toBeChecked();
+  await expect(myPlatformsCb).toBeChecked();
+
+  const bestCard = page.locator('.fin-best-card');
+  const oppsBody = page.locator('#fin-opps-container tbody');
+
+  // Estado inicial: Incluir P2P activo y sin suscripciones -> Reba + Binance P2P #1
+  await expect(bestCard).toContainText('Reba');
+  await expect(bestCard).toContainText('Binance P2P');
+  await expect(oppsBody).toContainText('Banco Galicia');
+
+  // Solo rentables (> 0 %) oculta Banco Galicia (pérdida)
+  await profitableCb.check();
+  await expect(oppsBody).not.toContainText('Banco Galicia');
+  await profitableCb.uncheck();
+
+  // Incluir suscripciones pagas habilita Brubank (Plan Ultra) y sincroniza Mis plataformas
+  await subsCb.check();
+  await expect(bestCard).toContainText('Brubank (Plan Ultra)');
+  await expect(
+    page.locator('#fin-plans-list input[value="brubank-ultra"]'),
+  ).toBeChecked();
+  await subsCb.uncheck();
+  await expect(bestCard).toContainText('Reba');
+
+  // Switch P2P off quita vueltas P2P y persiste tras recargar
+  await p2pSwitch.uncheck();
+  await expect(oppsBody).not.toContainText('Binance P2P');
+  await expect(bestCard).toContainText('Reba');
+  await page.reload();
+  await expect(page.locator('#fin-filter-p2p')).not.toBeChecked();
+  await expect(page.locator('#fin-opps-container tbody')).not.toContainText(
+    'Binance P2P',
+  );
+
+  // Restringir Mis plataformas (quitar Reba) y luego pausar "Solo mis plataformas" sin perder selección
+  await page
+    .locator('.fin-platforms-details')
+    .first()
+    .locator('summary')
+    .click();
+  await page.locator('#fin-banks-list input[value="reba"]').uncheck();
+  await expect(bestCard).toContainText('Brubank');
+  await expect(bestCard).not.toContainText('Reba');
+
+  await page.locator('#fin-filter-my-platforms').uncheck();
+  await expect(page.locator('#fin-platforms-summary')).toContainText(
+    'Pausado · todo el mercado',
+  );
+  await expect(bestCard).toContainText('Reba');
+
+  // Reactivar "Solo mis plataformas" recupera el filtro guardado (sin Reba)
+  await page.locator('#fin-filter-my-platforms').check();
+  await expect(bestCard).toContainText('Brubank');
+  await expect(bestCard).not.toContainText('Reba');
+
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `overflow accesos rápidos Mercado en ${width}px`,
+    ).toBeLessThanOrEqual(width);
+  }
+});

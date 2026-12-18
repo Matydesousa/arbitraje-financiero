@@ -5,6 +5,7 @@ export interface UserPreferences {
   selectedBanks: string[] | null;
   selectedExchanges: string[] | null;
   enabledPlans: string[];
+  useMyPlatformsOnly: boolean;
   onlyOperableNow: boolean;
   includeP2p: boolean;
   onlyProfitable: boolean;
@@ -17,6 +18,7 @@ export function parsePreferences(raw: string | null): UserPreferences {
     selectedBanks: null,
     selectedExchanges: null,
     enabledPlans: [],
+    useMyPlatformsOnly: true,
     onlyOperableNow: true,
     includeP2p: true,
     onlyProfitable: false,
@@ -43,6 +45,10 @@ export function parsePreferences(raw: string | null): UserPreferences {
       enabledPlans: Array.isArray(parsed.enabledPlans)
         ? parsed.enabledPlans.filter((v): v is string => typeof v === 'string')
         : defaults.enabledPlans,
+      useMyPlatformsOnly:
+        typeof parsed.useMyPlatformsOnly === 'boolean'
+          ? parsed.useMyPlatformsOnly
+          : defaults.useMyPlatformsOnly,
       onlyOperableNow:
         typeof parsed.onlyOperableNow === 'boolean'
           ? parsed.onlyOperableNow

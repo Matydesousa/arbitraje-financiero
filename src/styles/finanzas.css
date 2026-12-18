@@ -333,7 +333,7 @@
   border: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 14px;
+  gap: 8px 12px;
   align-content: center;
 }
 
@@ -344,6 +344,7 @@
 }
 
 .fin-checkbox-line {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -353,12 +354,79 @@
   cursor: pointer;
 }
 
+.fin-checkbox-line--primary {
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0b162899;
+  font-weight: 600;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.fin-checkbox-line--primary:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
 .fin-checkbox-line input[type='checkbox'] {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+.fin-checkbox-line--primary input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, #ffffff 15%);
+  background: #0b1628;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.fin-checkbox-line--primary input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition:
+    transform 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.fin-checkbox-line--primary input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.fin-checkbox-line--primary input[type='checkbox']:checked::before {
+  transform: translateX(16px);
+  background: #06101f;
+}
+
+.fin-checkbox-line--primary input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fin-checkbox-line--primary,
+  .fin-checkbox-line--primary input[type='checkbox'],
+  .fin-checkbox-line--primary input[type='checkbox']::before {
+    transition: none;
+  }
 }
 
 /* Selector de plataformas */

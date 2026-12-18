@@ -148,12 +148,13 @@ const t = getFinanzasCopy(locale);
 
           <fieldset class="fin-filters-group">
             <legend class="sr-only">{t.filtersLegend}</legend>
-            <label class="fin-checkbox-line">
-              <input id="fin-filter-operable" type="checkbox" checked />
-              <span>{t.filterOperable}</span>
-            </label>
-            <label class="fin-checkbox-line">
-              <input id="fin-filter-p2p" type="checkbox" checked />
+            <label class="fin-checkbox-line fin-checkbox-line--primary">
+              <input
+                id="fin-filter-p2p"
+                type="checkbox"
+                role="switch"
+                checked
+              />
               <span>{t.filterP2p}</span>
             </label>
             <label class="fin-checkbox-line">
@@ -161,8 +162,12 @@ const t = getFinanzasCopy(locale);
               <span>{t.filterProfitable}</span>
             </label>
             <label class="fin-checkbox-line">
-              <input id="fin-filter-incompatible" type="checkbox" />
-              <span>{t.filterIncompatible}</span>
+              <input id="fin-filter-subscriptions" type="checkbox" />
+              <span>{t.filterSubscriptions}</span>
+            </label>
+            <label class="fin-checkbox-line">
+              <input id="fin-filter-my-platforms" type="checkbox" checked />
+              <span>{t.filterMyPlatforms}</span>
             </label>
           </fieldset>
         </div>
