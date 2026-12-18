@@ -18,7 +18,7 @@ const ENTITIES_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
 const ENTITIES_STALE_MAX_MS = 72 * 60 * 60 * 1000;
 const MANUAL_REFRESH_COOLDOWN_MS = 30_000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
-const EDGE_CACHE_URL = 'https://internal.cache/finanzas/entities-catalog-v10';
+const EDGE_CACHE_URL = 'https://internal.cache/finanzas/entities-catalog-v11';
 
 interface CachedEntitiesEntry {
   snapshot: EntitiesCatalogSnapshot;
@@ -314,6 +314,11 @@ export async function getEntitiesCatalog(
       okxRes.status === 'fulfilled' ? parseOkxInfo(okxRes.value) : null,
   };
 
+  const usdcProviders =
+    usdcProvRes.status === 'fulfilled'
+      ? parseProviderList(usdcProvRes.value)
+      : [];
+
   const entities = mergeLiveEntityCatalog({
     usdProviders:
       usdProvRes.status === 'fulfilled'
@@ -323,10 +328,8 @@ export async function getEntitiesCatalog(
       usdtProvRes.status === 'fulfilled'
         ? parseProviderList(usdtProvRes.value)
         : [],
-    usdcSlugs:
-      usdcProvRes.status === 'fulfilled'
-        ? parseSlugArray(usdcProvRes.value)
-        : [],
+    usdcProviders,
+    usdcSlugs: usdcProviders.map((p) => p.slug),
     btcSlugs:
       btcProvRes.status === 'fulfilled' ? parseSlugArray(btcProvRes.value) : [],
     ethSlugs:

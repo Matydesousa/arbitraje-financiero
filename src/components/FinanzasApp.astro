@@ -770,6 +770,30 @@ const t = getFinanzasCopy(locale);
         <div id="fin-entities-grid" class="fin-entities-grid">
           <div class="fin-skeleton" aria-hidden="true"></div>
         </div>
+
+        <div id="fin-entities-more-wrap" class="fin-entities-more-wrap" hidden>
+          <span
+            id="fin-entities-showing"
+            class="fin-section-meta fin-num"
+          ></span>
+          <div class="fin-entities-more-actions">
+            <button
+              id="fin-entities-load-more"
+              type="button"
+              class="fin-btn fin-btn-sm"
+            >
+              {t.entitiesLoadMore}
+            </button>
+            <button
+              id="fin-entities-show-less"
+              type="button"
+              class="fin-btn fin-btn-sm fin-btn-ghost"
+              hidden
+            >
+              {t.entitiesShowLess}
+            </button>
+          </div>
+        </div>
       </section>
 
       <section

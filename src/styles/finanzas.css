@@ -188,6 +188,18 @@
   font-size: 0.75rem;
 }
 
+.fin-btn-ghost {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.fin-btn-ghost:hover:not(:disabled) {
+  background: #8ab7f014;
+  border-color: #547db7;
+  color: var(--text);
+}
+
 /* Banners de estado y alertas */
 .fin-alerts {
   display: grid;
@@ -1475,6 +1487,28 @@
   margin-top: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.fin-entities-more-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.fin-entities-more-wrap[hidden] {
+  display: none;
+}
+
+.fin-entities-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 

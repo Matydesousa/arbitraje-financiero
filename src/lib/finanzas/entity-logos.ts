@@ -20,6 +20,16 @@ export const ENTITY_LOGO_URLS: Record<string, string> = {
   'banco-provincia': `${ARGENTINA_DATOS_LOGO_BASE}/banco-provincia.png`,
   'banco-santa-cruz': `${ARGENTINA_DATOS_LOGO_BASE}/banco-santa-cruz.png`,
   'banco-supervielle': `${ARGENTINA_DATOS_LOGO_BASE}/banco-supervielle.png`,
+  'banco-comafi':
+    'https://www.google.com/s2/favicons?domain=comafi.com.ar&sz=128',
+  'banco-mariva':
+    'https://www.google.com/s2/favicons?domain=mariva.com.ar&sz=128',
+  'plaza-cambio':
+    'https://www.google.com/s2/favicons?domain=plazacambio.com.ar&sz=128',
+  'tria-cambio':
+    'https://www.google.com/s2/favicons?domain=triacambio.com.ar&sz=128',
+  'cambio-andina':
+    'https://www.google.com/s2/favicons?domain=cambioandina.com&sz=128',
   bancor: `${ARGENTINA_DATOS_LOGO_BASE}/bancor.svg`,
   brubank: `${ARGENTINA_DATOS_LOGO_BASE}/brubank.png`,
   'brubank-ultra': `${ARGENTINA_DATOS_LOGO_BASE}/brubank.png`,
@@ -88,7 +98,10 @@ export const ENTITY_LOGO_URLS: Record<string, string> = {
   xapo: 'https://www.google.com/s2/favicons?domain=xapobank.com&sz=128',
   buda: 'https://www.google.com/s2/favicons?domain=buda.com&sz=128',
   foxbit: 'https://www.google.com/s2/favicons?domain=foxbit.com.br&sz=128',
-  vibrant: 'https://www.google.com/s2/favicons?domain=vibrantapp.com&sz=128',
+  berry: 'https://www.google.com/s2/favicons?domain=berryinvesting.com&sz=128',
+  vibrant: 'https://www.google.com/s2/favicons?domain=vesseoapp.com&sz=128',
+  vesseo: 'https://www.google.com/s2/favicons?domain=vesseoapp.com&sz=128',
+  youhodler: 'https://www.google.com/s2/favicons?domain=youhodler.com&sz=128',
   x4t: 'https://www.google.com/s2/favicons?domain=x4t.com&sz=128',
   eldoradop2p: 'https://www.google.com/s2/favicons?domain=eldorado.io&sz=128',
   universalcoins:

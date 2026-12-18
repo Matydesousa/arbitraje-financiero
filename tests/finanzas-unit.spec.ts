@@ -4702,3 +4702,116 @@ test('fusión multi-fuente: bancostodos (excluye Prex), Spot directo (Binance/Ri
   expect(arsMerged.some((q) => q.slug === 'eluter')).toBe(false);
   expect(arsMerged.some((q) => q.slug === 'pluscrypto')).toBe(false);
 });
+
+test('catálogo actualizado: deduplica ripiopix/vesseo, incluye bancos/casas BCRA y youhodler/berry, y descubre proveedores USDC', () => {
+  const catalog = mergeLiveEntityCatalog({
+    usdProviders: [
+      {
+        slug: 'brubank-ultra',
+        prettyName: 'Brubank',
+        url: 'https://www.brubank.com/',
+        isBank: true,
+        usdType: 'Oficial',
+      },
+    ],
+    usdtProviders: [],
+    usdcProviders: [
+      {
+        slug: 'vesseo',
+        prettyName: 'Vesseo',
+        url: 'https://vesseoapp.com/',
+        is24x7: true,
+      },
+      {
+        slug: 'berry',
+        prettyName: 'Berry',
+        url: 'https://berryinvesting.com/',
+        is24x7: true,
+      },
+      {
+        slug: 'nuevo-usdc-test',
+        prettyName: 'Nuevo USDC Wallet',
+        url: 'https://example-usdc.com/',
+        is24x7: true,
+      },
+    ],
+    usdcSlugs: ['vesseo', 'berry', 'nuevo-usdc-test'],
+    btcSlugs: [],
+    ethSlugs: [],
+    criptoyaUsdSlugs: ['youhodler'],
+    criptoyaArsSlugs: ['youhodler', 'ripio'],
+    usdtFees: {
+      ripiopix: { BEP20: { withdraw: 0.5, time: 1_797_594_000 } },
+      youhodler: { TRC20: { withdraw: 1.5, time: 1_797_594_000 } },
+    },
+    uvaValue: 1700,
+    enrichment: {
+      binanceUsdtArs: null,
+      bitsoUsdtArs: null,
+      ripioUsdtArs: null,
+      okxUsdtUsd: null,
+    },
+    updatedAt: '2026-12-18T12:00:00.000Z',
+  });
+
+  // Sin duplicados por alias conocidos
+  expect(catalog.some((e) => e.id === 'cy-ripiopix')).toBe(false);
+  expect(catalog.some((e) => e.id === 'cd-vesseo')).toBe(false);
+  expect(catalog.some((e) => e.id === 'cy-vesseo')).toBe(false);
+  expect(catalog.some((e) => e.id === 'cd-berry')).toBe(false);
+  expect(catalog.some((e) => e.id === 'cy-youhodler')).toBe(false);
+
+  const ripio = catalog.find((e) => e.id === 'ripio')!;
+  expect(ripio.networkWithdrawFees?.BEP20).toBe(0.5);
+
+  const vesseo = catalog.find((e) => e.id === 'vibrant')!;
+  expect(vesseo.supportedCurrencies).toContain('USDC');
+  expect(vesseo.comparadolarSlugs).toContain('vesseo');
+
+  // Brubank estándar en Mis plataformas matchea la ficha de Brubank
+  const brubankMatch = filterEntities(catalog, {
+    onlySelectedPlatforms: true,
+    selectedBanks: ['brubank'],
+    selectedExchanges: [],
+  });
+  expect(brubankMatch.some((e) => e.id === 'brubank')).toBe(true);
+
+  // Nuevas entidades curadas y su alcance ARCA / logo HTTPS
+  for (const id of [
+    'banco-comafi',
+    'banco-mariva',
+    'plaza-cambio',
+    'tria-cambio',
+    'cambio-andina',
+    'youhodler',
+    'berry',
+  ]) {
+    const entity = catalog.find((e) => e.id === id);
+    expect(entity, `falta entidad curada ${id}`).toBeDefined();
+    expect(entity!.logoUrl).toMatch(/^https:\/\//);
+    expect(entity!.commissionsEs).not.toContain('~');
+    expect(entity!.commissionsEn).not.toContain('~');
+  }
+
+  expect(
+    catalog.find((e) => e.id === 'plaza-cambio')!.arcaReporting.scope,
+  ).toBe('local_50m');
+  expect(catalog.find((e) => e.id === 'tria-cambio')!.arcaReporting.scope).toBe(
+    'local_50m',
+  );
+  expect(
+    catalog.find((e) => e.id === 'cambio-andina')!.arcaReporting.scope,
+  ).toBe('local_50m');
+  expect(catalog.find((e) => e.id === 'youhodler')!.arcaReporting.scope).toBe(
+    'local_rail_50m',
+  );
+  expect(catalog.find((e) => e.id === 'berry')!.arcaReporting.scope).toBe(
+    'local_rail_50m',
+  );
+
+  // Proveedor USDC-only nuevo se descubre automáticamente
+  const discoveredUsdc = catalog.find((e) => e.id === 'cd-nuevo-usdc-test');
+  expect(discoveredUsdc).toBeDefined();
+  expect(discoveredUsdc!.supportedCurrencies).toContain('USDC');
+  expect(discoveredUsdc!.supportedOperations).toContain('crypto_trade');
+});

@@ -18,7 +18,13 @@ import type {
 
 const ALYC_IDS = new Set(['balanz']);
 
-const BCRA_FX_OPERATOR_IDS = new Set(['plus', 'tiendadolar']);
+const BCRA_FX_OPERATOR_IDS = new Set([
+  'plus',
+  'tiendadolar',
+  'plaza-cambio',
+  'tria-cambio',
+  'cambio-andina',
+]);
 
 const PSAV_LOCAL_IDS = new Set([
   'fiwind',
@@ -49,6 +55,8 @@ const LOCAL_RAIL_IDS = new Set([
   'vitawallet',
   'airtm',
   'peanut',
+  'youhodler',
+  'berry',
 ]);
 
 const OFFSHORE_IDS = new Set([
@@ -101,7 +109,10 @@ export function buildArcaReporting(
 
   if (
     PSAV_LOCAL_IDS.has(id) ||
-    (kind === 'exchange' && hasLocalArs && !OFFSHORE_IDS.has(id))
+    (kind === 'exchange' &&
+      hasLocalArs &&
+      !OFFSHORE_IDS.has(id) &&
+      !LOCAL_RAIL_IDS.has(id))
   ) {
     return {
       scope: 'psav_local_50m',
@@ -585,7 +596,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     verificationEs:
       'DNI argentino vigente, selfie biométrica y validación fiscal.',
     verificationEn: 'Valid Argentine ID, biometric selfie, and tax validation.',
-    comparadolarSlugs: ['brubank-ultra'],
+    comparadolarSlugs: ['brubank', 'brubank-ultra'],
     is24x7: false,
     hoursLabel: '06:00–00:00 ART',
     customLimits: (uvaValue) => ({
@@ -898,6 +909,120 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     verificationEs: 'DNI y validación bancaria.',
     verificationEn: 'ID and bank KYC.',
     comparadolarSlugs: ['banco-santa-cruz'],
+  },
+  {
+    id: 'banco-comafi',
+    name: 'Banco Comafi',
+    kind: 'bank',
+    officialUrl: 'https://www.comafi.com.ar/',
+    sourceName: 'Banco Comafi · Personas y Tipo de Cambio',
+    sourceUrl: 'https://www.comafi.com.ar/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD'],
+    operations: ['usd_oficial', 'deposit_withdraw', 'transfers'],
+    commissionsEs:
+      'Spread cambiario en Home Banking; transferencias electrónicas en ARS y USD entre cuentas sin cargo.',
+    commissionsEn:
+      'FX spread in Online Banking; electronic ARS and USD transfers free for retail accounts.',
+    conditionsEs:
+      'Entidad bancaria regulada por BCRA con caja de ahorro en USD habilitada; operación digital en días hábiles.',
+    conditionsEn:
+      'BCRA-regulated bank with an active USD savings account; digital FX trading on business days.',
+    verificationEs: 'Alta bancaria, DNI y validación de ingresos según perfil.',
+    verificationEn: 'Bank onboarding, ID, and income validation per profile.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART (hábiles)',
+    comparadolarSlugs: ['banco-comafi'],
+  },
+  {
+    id: 'banco-mariva',
+    name: 'Banco Mariva',
+    kind: 'bank',
+    officialUrl: 'https://www.mariva.com.ar/',
+    sourceName: 'Banco Mariva · Tipo de Cambio',
+    sourceUrl: 'https://www.mariva.com.ar/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD'],
+    operations: ['usd_oficial', 'deposit_withdraw', 'transfers'],
+    commissionsEs:
+      'Spread cambiario en banca digital y mesa cambiaria; transferencias bancarias sin cargo según segmento.',
+    commissionsEn:
+      'FX spread in digital banking; bank transfers free depending on account tier.',
+    conditionsEs:
+      'Banco comercial regulado por BCRA; requiere caja de ahorro USD y perfil comercial/financiero habilitado.',
+    conditionsEn:
+      'BCRA-regulated commercial bank; requires active USD account and KYC compliance.',
+    verificationEs: 'Alta bancaria y documentación patrimonial/ingresos.',
+    verificationEn: 'Bank onboarding and source-of-funds verification.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART (hábiles)',
+    comparadolarSlugs: ['banco-mariva'],
+  },
+  {
+    id: 'plaza-cambio',
+    name: 'Plaza Cambio',
+    kind: 'broker',
+    officialUrl: 'https://plazacambio.com.ar/',
+    sourceName: 'Plaza Cambio · Agencia de Cambio BCRA',
+    sourceUrl: 'https://plazacambio.com.ar/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD'],
+    operations: ['usd_oficial', 'deposit_withdraw', 'transfers'],
+    commissionsEs: 'Spread incluido en la cotización publicada.',
+    commissionsEn: 'FX spread included in the published quote.',
+    conditionsEs:
+      'Agencia de cambio regulada por BCRA; opera en días hábiles desde cuentas bancarias propias en ARS y USD (mismo CUIT).',
+    conditionsEn:
+      'BCRA-regulated FX agency; operates on business days using same-CUIT ARS and USD bank accounts.',
+    verificationEs: 'DNI, biometría y respaldo de origen de fondos.',
+    verificationEn: 'ID, biometrics, and source-of-funds verification.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART (hábiles)',
+    comparadolarSlugs: ['plaza-cambio'],
+  },
+  {
+    id: 'tria-cambio',
+    name: 'Tria Cambio',
+    kind: 'broker',
+    officialUrl: 'https://www.triacambio.com.ar/',
+    sourceName: 'Tria Cambio · Agencia de Cambio BCRA',
+    sourceUrl: 'https://www.triacambio.com.ar/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD'],
+    operations: ['usd_oficial', 'deposit_withdraw', 'transfers'],
+    commissionsEs: 'Spread cambiario incluido en cotización directa.',
+    commissionsEn: 'FX spread included in the published quote.',
+    conditionsEs:
+      'Agencia de cambio regulada por BCRA; opera en días hábiles con cuentas bancarias en ARS y USD de igual titularidad.',
+    conditionsEn:
+      'BCRA-regulated FX agency; business-day operations via same-owner ARS and USD bank accounts.',
+    verificationEs: 'DNI, selfie biométrica y validación de ingresos.',
+    verificationEn: 'ID, biometric selfie, and income verification.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART (hábiles)',
+    comparadolarSlugs: ['tria-cambio'],
+  },
+  {
+    id: 'cambio-andina',
+    name: 'Cambio Andina',
+    kind: 'broker',
+    officialUrl: 'https://www.cambioandina.com/',
+    sourceName: 'Cambio Andina · Agencia de Cambio BCRA',
+    sourceUrl: 'https://www.cambioandina.com/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD'],
+    operations: ['usd_oficial', 'deposit_withdraw', 'transfers'],
+    commissionsEs: 'Spread incluido en la cotización cambiaria publicada.',
+    commissionsEn: 'FX spread included in the published quote.',
+    conditionsEs:
+      'Casa de cambio autorizada por BCRA; transferencias únicamente entre cuentas bancarias propias en ARS y USD.',
+    conditionsEn:
+      'BCRA-authorized FX house; transfers restricted to same-owner ARS and USD bank accounts.',
+    verificationEs: 'Registro KYC con DNI y documentación de ingresos.',
+    verificationEn: 'KYC verification with ID and source-of-funds docs.',
+    is24x7: false,
+    hoursLabel: '10:00–17:00 ART (hábiles)',
+    comparadolarSlugs: ['cambio-andina'],
   },
   {
     id: 'balanz',
@@ -1292,7 +1417,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'KYC completo (DNI + selfie) y declaración impositiva para topes ampliados.',
     verificationEn: 'Full KYC (ID + selfie) and tax docs for higher limits.',
     comparadolarSlugs: ['ripio'],
-    criptoyaSlugs: ['ripio', 'ripioexchange'],
+    criptoyaSlugs: ['ripio', 'ripioexchange', 'ripiopix'],
     customLimits: {
       perOperation: documentedField(
         'Retiro ARS mín. $ 1 (CBU) / $ 20 (CVU); compra/venta cripto mín. $ 1.000 ARS ($ 500 en secciones básicas); tarjeta hasta $ 500.000/op.',
@@ -1625,7 +1750,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'P2P marketplace available for KYC-verified users.',
     verificationEs: 'KYC nivel 1/2 con documento y verificación facial.',
     verificationEn: 'Level 1/2 KYC with government ID and facial verification.',
-    criptoyaSlugs: ['okexp2p'],
+    criptoyaSlugs: ['okexp2p', 'okx'],
     customLimits: {
       daily: documentedField(
         'Retiro base KYC Nivel 1 (VIP 0): hasta 10.000.000 USDT equivalentes cada 24 h (ampliable según nivel VIP).',
@@ -2240,6 +2365,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'DNI argentino, biometría y documentación de respaldo para ampliar límites.',
     verificationEn:
       'Argentine ID, biometrics, and supporting docs to raise caps.',
+    comparadolarSlugs: ['vitawallet'],
     criptoyaSlugs: ['vitawallet'],
     customLimits: {
       daily: documentedField(
@@ -2315,7 +2441,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     verificationEs:
       'Sin KYC hasta 20.000 USDT/24h; KYC avanzado eleva a 5M USDT.',
     verificationEn: 'Basic 20,000 USDT/24h; Advanced KYC raises to 5M USDT.',
-    criptoyaSlugs: ['bingxp2p'],
+    criptoyaSlugs: ['bingxp2p', 'bingx'],
     customLimits: {
       daily: documentedField(
         'Base inicial (básico/sin KYC completo): 20.000 USDT cada 24 h · KYC Avanzado verificado: hasta 5.000.000 USDT cada 24 h.',
@@ -2349,7 +2475,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'International P2P marketplace supporting ARS.',
     verificationEs: 'KYC Nivel 1 básico hasta Niveles 2/3 para ampliar topes.',
     verificationEn: 'Basic Level 1 KYC up to Levels 2/3 for higher caps.',
-    criptoyaSlugs: ['huobip2p'],
+    criptoyaSlugs: ['huobip2p', 'htx'],
     customLimits: {
       daily: documentedField(
         'Retiro cripto cada 24 h: L1 Basic 5 BTC · L2 Primary 200 BTC · L3 Advanced hasta 3.000 BTC.',
@@ -2385,7 +2511,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'International exchange with ARS P2P market.',
     verificationEs: 'KYC Nivel 1/2 y niveles VIP.',
     verificationEn: 'Level 1/2 KYC and VIP tiers.',
-    criptoyaSlugs: ['weexp2p'],
+    criptoyaSlugs: ['weexp2p', 'weex'],
     customLimits: {
       daily: documentedField(
         'VIP 0 sin KYC: 10.000 USDT/24 h · VIP 0 con KYC completado: 1.000.000 USDT/24 h (ampliable según VIP hasta 5M+ USDT/24 h).',
@@ -2460,7 +2586,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     conditionsEn: 'Basic Plus verification or higher required for withdrawals.',
     verificationEs: 'Basic Plus (KYC básico) hasta Full Verification.',
     verificationEn: 'Basic Plus up to Full Verification.',
-    criptoyaSlugs: ['bitfinexp2p'],
+    criptoyaSlugs: ['bitfinexp2p', 'bitfinex'],
     customLimits: {
       daily: documentedField(
         'Sin límite máximo diario para depósitos ni retiros cripto/USDT en cuentas verificadas Basic Plus+ (solo mínimos de red).',
@@ -2613,6 +2739,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'Argentina QR payments support Mercado Pago-compatible codes only (not MODO or Cuenta DNI).',
     verificationEs: 'Verificación de identidad y controles AML por nivel.',
     verificationEn: 'Identity verification and tiered AML controls.',
+    comparadolarSlugs: ['peanut'],
     criptoyaSlugs: ['peanut'],
     customLimits: {
       perOperation: documentedField(
@@ -2729,7 +2856,8 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'Self-custody USDC wallet on Stellar; rewards yield program ended on 2026-01-04; local fiat ramps depend on partner and KYC.',
     verificationEs: 'KYC requerido únicamente al usar rampas fiat locales.',
     verificationEn: 'KYC required on third-party local fiat ramps.',
-    criptoyaSlugs: ['vibrant'],
+    comparadolarSlugs: ['vesseo'],
+    criptoyaSlugs: ['vibrant', 'vesseo'],
     customLimits: {
       daily: documentedField(
         'Operaciones self-custody on-chain sin tope de billetera; ingresos y egresos en ARS sujetos a la rampa local y nivel KYC.',
@@ -2877,6 +3005,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       'Decentralized P2P rail bridging Pix/local fiat payments with USDC/USDT.',
     verificationEs: 'Verificación básica en aplicación y reputación por orden.',
     verificationEn: 'In-app identity check and per-order reputation limits.',
+    comparadolarSlugs: ['p2pme'],
     criptoyaSlugs: ['p2pme'],
     customLimits: {
       daily: documentedField(
@@ -3115,6 +3244,83 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
       ),
     },
   },
+  {
+    id: 'youhodler',
+    name: 'YouHodler',
+    kind: 'exchange',
+    officialUrl: 'https://www.youhodler.com/',
+    sourceName: 'YouHodler Argentina · Help Center & Fees',
+    sourceUrl: 'https://www.youhodler.com/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD', 'USDT', 'USDC', 'BTC', 'ETH'],
+    operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
+    commissionsEs:
+      'Depósitos y retiros ARS por CVU 0%; conversión fiat-cripto reflejada en la tasa mostrada antes de confirmar; retiros cripto según red en /api/fees.',
+    commissionsEn:
+      'ARS CVU deposits and withdrawals 0%; conversion spread shown in-app before confirmation; on-chain withdrawal fees listed on /api/fees.',
+    conditionsEs:
+      'Plataforma cripto con rampa local ARS por CVU (YouHodler Argentina) y compraventa USDT/USDC.',
+    conditionsEn:
+      'Crypto platform supporting local ARS CVU rails (YouHodler Argentina) and USDT/USDC trading.',
+    verificationEs: 'KYC con documento de identidad y verificación facial.',
+    verificationEn: 'Identity document KYC and facial verification.',
+    is24x7: true,
+    hoursLabel: '24/7',
+    criptoyaSlugs: ['youhodler'],
+    customLimits: (uvaValue) => ({
+      daily: documentedField(
+        `Fondeo y retiro en ARS vía CVU local bajo piso BCRA (15.000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/día) y topes internos según nivel de verificación y medio de pago.`,
+        `Local ARS CVU funding/withdrawals under BCRA floor (15,000 UVAs${uvaValue ? ` / ~${formatArs(15_000 * uvaValue)}` : ''}/day) plus account KYC limits.`,
+        'docs',
+        'Según KYC · riel CVU',
+        'Per KYC · CVU rail',
+      ),
+      monthly: personalizedField(
+        'Topes operativos y de conversión ajustados según nivel KYC, antigüedad y documentación declarada en la app.',
+        'Trading and conversion limits tailored to KYC tier and declared profile documentation in-app.',
+        'Según KYC (ampliable)',
+        'Per KYC (expandable)',
+      ),
+    }),
+  },
+  {
+    id: 'berry',
+    name: 'Berry',
+    kind: 'wallet',
+    officialUrl: 'https://berryinvesting.com/',
+    sourceName: 'Berry · Sitio Oficial y ComparaDólar',
+    sourceUrl: 'https://berryinvesting.com/',
+    sourceType: 'official_docs',
+    currencies: ['ARS', 'USD', 'USDC'],
+    operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
+    commissionsEs:
+      'Spread de conversión ARS/USD/USDC incluido en la cotización publicada.',
+    commissionsEn:
+      'ARS/USD/USDC conversion spread included in the published quote.',
+    conditionsEs:
+      'Billetera de inversión y dólares digitales (USDC) con rieles locales ARS listada en ComparaDólar.',
+    conditionsEn:
+      'Investment and digital-dollar (USDC) wallet with local ARS rails listed on ComparaDólar.',
+    verificationEs: 'KYC digital en aplicación con DNI y validación facial.',
+    verificationEn: 'In-app digital KYC with ID and facial verification.',
+    is24x7: true,
+    hoursLabel: '24/7',
+    comparadolarSlugs: ['berry'],
+    customLimits: {
+      daily: personalizedField(
+        'Límites operativos diarios visibles dentro de la aplicación según perfil KYC y riel de fondeo utilizado.',
+        'Daily operational limits displayed in-app per KYC tier and funding method.',
+        'Según KYC (ver app)',
+        'Per KYC (in-app)',
+      ),
+      monthly: personalizedField(
+        'Cupos mensuales asignados en la aplicación según perfil de ingresos y nivel KYC.',
+        'Monthly limits assigned in-app based on income profile and KYC verification.',
+        'Según perfil (ver app)',
+        'Per profile (in-app)',
+      ),
+    },
+  },
 ];
 
 export interface RawApiEnrichment {
@@ -3349,6 +3555,7 @@ function applyApiEnrichment(
 export function mergeLiveEntityCatalog(params: {
   usdProviders: ComparaDolarProviderRaw[];
   usdtProviders: ComparaDolarProviderRaw[];
+  usdcProviders?: ComparaDolarProviderRaw[];
   usdcSlugs: string[];
   btcSlugs: string[];
   ethSlugs: string[];
@@ -3362,6 +3569,7 @@ export function mergeLiveEntityCatalog(params: {
   const {
     usdProviders,
     usdtProviders,
+    usdcProviders = [],
     usdcSlugs,
     btcSlugs,
     ethSlugs,
@@ -3377,8 +3585,14 @@ export function mergeLiveEntityCatalog(params: {
   const usdtBySlug = new Map(
     usdtProviders.map((p) => [p.slug.toLowerCase(), p]),
   );
+  const usdcBySlug = new Map(
+    usdcProviders.map((p) => [p.slug.toLowerCase(), p]),
+  );
 
-  const usdcSet = new Set(usdcSlugs.map((s) => s.toLowerCase()));
+  const usdcSet = new Set([
+    ...usdcSlugs.map((s) => s.toLowerCase()),
+    ...usdcBySlug.keys(),
+  ]);
   const btcSet = new Set(btcSlugs.map((s) => s.toLowerCase()));
   const ethSet = new Set(ethSlugs.map((s) => s.toLowerCase()));
   const cyUsdSet = new Set(criptoyaUsdSlugs.map((s) => s.toLowerCase()));
@@ -3421,6 +3635,13 @@ export function mergeLiveEntityCatalog(params: {
         currencies.add('USDT');
         operations.add('crypto_trade');
         if (!hasCuratedIs24x7 && usdtProv.is24x7) is24x7 = true;
+      }
+      const usdcProv = usdcBySlug.get(key);
+      if (usdcProv) {
+        logoUrl ??= sanitizeExternalUrl(usdcProv.logo ?? usdcProv.logoUrl);
+        currencies.add('USDC');
+        operations.add('crypto_trade');
+        if (!hasCuratedIs24x7 && usdcProv.is24x7) is24x7 = true;
       }
       if (usdcSet.has(key)) currencies.add('USDC');
       if (btcSet.has(key)) currencies.add('BTC');
@@ -3519,29 +3740,30 @@ export function mergeLiveEntityCatalog(params: {
   }
 
   // Agregar automáticamente cualquier proveedor nuevo descubierto en ComparaDólar
-  for (const p of [...usdProviders, ...usdtProviders]) {
+  for (const p of [...usdProviders, ...usdtProviders, ...usdcProviders]) {
     const key = p.slug.toLowerCase();
     if (coveredCompara.has(key) || coveredCriptoya.has(key)) continue;
     coveredCompara.add(key);
 
+    const hasUsdc = usdcSet.has(key) || usdcBySlug.has(key);
     const kind: EntityKind = p.isBank
       ? 'bank'
       : p.usdType === 'MEP'
         ? 'broker'
-        : usdtBySlug.has(key)
+        : usdtBySlug.has(key) || hasUsdc
           ? 'exchange'
           : 'wallet';
 
     const currencies = ['ARS', 'USD'];
     if (usdtBySlug.has(key)) currencies.push('USDT');
-    if (usdcSet.has(key)) currencies.push('USDC');
+    if (hasUsdc) currencies.push('USDC');
     if (btcSet.has(key)) currencies.push('BTC');
     if (ethSet.has(key)) currencies.push('ETH');
 
     const ops: EntityOperationType[] = ['deposit_withdraw', 'transfers'];
     if (p.usdType === 'Oficial') ops.push('usd_oficial');
     if (p.usdType === 'MEP' || p.usdType === 'CCL') ops.push('usd_mep_ccl');
-    if (usdtBySlug.has(key)) ops.push('crypto_trade');
+    if (usdtBySlug.has(key) || hasUsdc) ops.push('crypto_trade');
 
     records.push({
       id: `cd-${key}`,
@@ -3575,7 +3797,7 @@ export function mergeLiveEntityCatalog(params: {
         p.conditions || 'Subject to current platform terms and conditions.',
       verificationEs: 'Validación de identidad (KYC) requerida por la entidad.',
       verificationEn: 'Identity verification (KYC) required by the entity.',
-      sourceName: 'ComparaDólar API (/usd, /usdt)',
+      sourceName: 'ComparaDólar API (/usd, /usdt, /usdc)',
       sourceUrl: sanitizeExternalUrl(p.url) ?? 'https://comparadolar.ar/docs/',
       sourceType: 'aggregator_api',
       updatedAt,

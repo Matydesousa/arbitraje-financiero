@@ -3056,3 +3056,109 @@ test('accesos rápidos de Mercado: checkbox P2P, suscripciones pagas, pausa de M
     ).toBeLessThanOrEqual(width);
   }
 });
+
+test('catálogo de entidades pagina de a 10 con Mostrar más, Mostrar menos, reseteo al filtrar y responsive', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const baseCatalog = createMockEntities();
+  const template = baseCatalog.entities[0];
+  const paginatedEntities = Array.from({ length: 25 }, (_, i) => {
+    const num = String(i + 1).padStart(2, '0');
+    return {
+      ...template,
+      id: `entidad-${num}`,
+      slug: `entidad-${num}`,
+      name: `Entidad Demo ${num}`,
+      comparadolarSlugs: [`entidad-${num}`],
+    };
+  });
+
+  await page.route('**/api/finanzas/snapshot*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockSnapshot()),
+    }),
+  );
+  await page.route('**/api/finanzas/entities*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...baseCatalog,
+        entities: paginatedEntities,
+      }),
+    }),
+  );
+  await page.route('**/api/finanzas/history*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockHistory()),
+    }),
+  );
+
+  await page.goto('/finanzas');
+  await page.locator('.site-header [data-fin-section="entidades"]').click();
+  await expect(page.locator('#section-entidades')).toBeVisible();
+
+  const rows = page.locator('#fin-entities-grid details.fin-entity-row');
+  const moreWrap = page.locator('#fin-entities-more-wrap');
+  const showingEl = page.locator('#fin-entities-showing');
+  const loadMoreBtn = page.locator('#fin-entities-load-more');
+  const showLessBtn = page.locator('#fin-entities-show-less');
+
+  // Inicial: muestra solo 10 de 25 y el botón Mostrar más indica quedan 15
+  await expect(rows).toHaveCount(10);
+  await expect(page.locator('#fin-entities-count')).toContainText('25 / 25');
+  await expect(moreWrap).toBeVisible();
+  await expect(showingEl).toContainText('Mostrando 10 de 25');
+  await expect(loadMoreBtn).toBeVisible();
+  await expect(loadMoreBtn).toContainText('Mostrar más (quedan 15)');
+  await expect(showLessBtn).toBeHidden();
+
+  // Primer clic en Mostrar más -> 20 de 25 y aparece Mostrar menos
+  await loadMoreBtn.click();
+  await expect(rows).toHaveCount(20);
+  await expect(showingEl).toContainText('Mostrando 20 de 25');
+  await expect(loadMoreBtn).toContainText('Mostrar más (quedan 5)');
+  await expect(showLessBtn).toBeVisible();
+
+  // Segundo clic en Mostrar más -> 25 de 25, oculta Mostrar más y conserva foco en Mostrar menos
+  await loadMoreBtn.click();
+  await expect(rows).toHaveCount(25);
+  await expect(showingEl).toContainText('Mostrando 25 de 25');
+  await expect(loadMoreBtn).toBeHidden();
+  await expect(showLessBtn).toBeVisible();
+  await expect(showLessBtn).toBeFocused();
+
+  // Mostrar menos vuelve a 10 y devuelve el foco a Mostrar más
+  await showLessBtn.click();
+  await expect(rows).toHaveCount(10);
+  await expect(showingEl).toContainText('Mostrando 10 de 25');
+  await expect(loadMoreBtn).toBeVisible();
+  await expect(loadMoreBtn).toContainText('Mostrar más (quedan 15)');
+  await expect(loadMoreBtn).toBeFocused();
+  await expect(showLessBtn).toBeHidden();
+
+  // Expandir a 20, filtrar y limpiar búsqueda -> resetea nuevamente a 10
+  await loadMoreBtn.click();
+  await expect(rows).toHaveCount(20);
+  await page.locator('#fin-ent-search').fill('Entidad Demo 24');
+  await expect(rows).toHaveCount(1);
+  await expect(moreWrap).toBeHidden();
+  await page.locator('#fin-ent-search').fill('');
+  await expect(rows).toHaveCount(10);
+  await expect(moreWrap).toBeVisible();
+
+  // Sin desbordamiento horizontal en móvil y desktop
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `overflow paginación Entidades en ${width}px`,
+    ).toBeLessThanOrEqual(width);
+  }
+});

@@ -139,9 +139,19 @@ export function createEntitiesController(options: {
   const countEl = document.getElementById('fin-entities-count');
   const alertsEl = document.getElementById('fin-entities-alerts');
   const gridEl = document.getElementById('fin-entities-grid');
+  const moreWrapEl = document.getElementById('fin-entities-more-wrap');
+  const showingEl = document.getElementById('fin-entities-showing');
+  const loadMoreBtn = document.getElementById(
+    'fin-entities-load-more',
+  ) as HTMLButtonElement | null;
+  const showLessBtn = document.getElementById(
+    'fin-entities-show-less',
+  ) as HTMLButtonElement | null;
   const entitiesTitleEl = document.getElementById('fin-entities-title');
   const uvaBadge = document.getElementById('fin-uva-badge');
   const regListEl = document.getElementById('fin-regulations-list');
+
+  const ENTITIES_PAGE_SIZE = 10;
 
   let catalog: EntitiesCatalogSnapshot | null = null;
   let marketSnapshot: MarketSnapshot | null = null;
@@ -149,6 +159,7 @@ export function createEntitiesController(options: {
   let hotCategory: HotEntityCategoryFilter = 'all';
   let hotIncludeP2p = false;
   let hotLimit: 10 | 15 = 10;
+  let visibleLimit = ENTITIES_PAGE_SIZE;
   let isLoading = false;
 
   const inspectCatalogEntity = (entityName: string) => {
@@ -157,6 +168,7 @@ export function createEntitiesController(options: {
     if (opSelect) opSelect.value = 'all';
     if (onlyMineCheckbox) onlyMineCheckbox.checked = false;
     if (searchInput) searchInput.value = entityName;
+    visibleLimit = ENTITIES_PAGE_SIZE;
     renderCatalog();
     const firstRow = gridEl?.querySelector<HTMLDetailsElement>(
       'details.fin-entity-row',
@@ -499,9 +511,36 @@ export function createEntitiesController(options: {
       const empty = el('div', 'fin-empty');
       empty.textContent = t.entitiesEmpty;
       gridEl.appendChild(empty);
+      if (moreWrapEl) moreWrapEl.hidden = true;
     } else {
-      for (const entity of visible) {
+      const slice = visible.slice(0, visibleLimit);
+      for (const entity of slice) {
         gridEl.appendChild(renderEntityRow(entity, visible.length === 1));
+      }
+      if (moreWrapEl) {
+        if (visible.length <= ENTITIES_PAGE_SIZE) {
+          moreWrapEl.hidden = true;
+        } else {
+          moreWrapEl.hidden = false;
+          if (showingEl) {
+            showingEl.textContent = `${t.entitiesShowingPrefix} ${slice.length} ${t.entitiesShowingOf} ${visible.length}`;
+          }
+          const remaining = visible.length - slice.length;
+          if (loadMoreBtn) {
+            if (remaining > 0) {
+              loadMoreBtn.hidden = false;
+              loadMoreBtn.textContent =
+                locale === 'en'
+                  ? `${t.entitiesLoadMore} (${remaining} ${t.entitiesRemainingPrefix})`
+                  : `${t.entitiesLoadMore} (${t.entitiesRemainingPrefix} ${remaining})`;
+            } else {
+              loadMoreBtn.hidden = true;
+            }
+          }
+          if (showLessBtn) {
+            showLessBtn.hidden = slice.length <= ENTITIES_PAGE_SIZE;
+          }
+        }
       }
     }
 
@@ -858,11 +897,32 @@ export function createEntitiesController(options: {
     });
   }
 
-  searchInput?.addEventListener('input', renderCatalog);
-  typeSelect?.addEventListener('change', renderCatalog);
-  currencySelect?.addEventListener('change', renderCatalog);
-  opSelect?.addEventListener('change', renderCatalog);
-  onlyMineCheckbox?.addEventListener('change', renderCatalog);
+  const resetAndRenderCatalog = () => {
+    visibleLimit = ENTITIES_PAGE_SIZE;
+    renderCatalog();
+  };
+
+  loadMoreBtn?.addEventListener('click', () => {
+    visibleLimit += ENTITIES_PAGE_SIZE;
+    renderCatalog();
+    if (loadMoreBtn.hidden && showLessBtn && !showLessBtn.hidden) {
+      showLessBtn.focus();
+    }
+  });
+
+  showLessBtn?.addEventListener('click', () => {
+    visibleLimit = ENTITIES_PAGE_SIZE;
+    renderCatalog();
+    if (loadMoreBtn && !loadMoreBtn.hidden) {
+      loadMoreBtn.focus();
+    }
+  });
+
+  searchInput?.addEventListener('input', resetAndRenderCatalog);
+  typeSelect?.addEventListener('change', resetAndRenderCatalog);
+  currencySelect?.addEventListener('change', resetAndRenderCatalog);
+  opSelect?.addEventListener('change', resetAndRenderCatalog);
+  onlyMineCheckbox?.addEventListener('change', resetAndRenderCatalog);
   refreshBtn?.addEventListener('click', () => {
     void fetchCatalog(true);
   });
@@ -879,7 +939,7 @@ export function createEntitiesController(options: {
     syncSelectedPlatforms: () => {
       renderHotRanking();
       if (catalog && onlyMineCheckbox?.checked) {
-        renderCatalog();
+        resetAndRenderCatalog();
       }
     },
     setMarketSnapshot: (nextSnapshot, capitalArs) => {
