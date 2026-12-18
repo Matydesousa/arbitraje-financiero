@@ -2869,7 +2869,7 @@ test('cotizaciones de mercado USD: prioriza CBU / Local antes que P2P e Internac
   await expect(usdcRows.nth(1)).toContainText('Internacional');
 });
 
-test('accesos rápidos de Mercado: switch P2P destacado, suscripciones pagas, pausa de Mis plataformas y sin controles obsoletos', async ({
+test('accesos rápidos de Mercado: checkbox P2P, suscripciones pagas, pausa de Mis plataformas y sin controles obsoletos', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -2982,13 +2982,15 @@ test('accesos rápidos de Mercado: switch P2P destacado, suscripciones pagas, pa
   await expect(page.locator('#fin-filter-operable')).toHaveCount(0);
   await expect(page.locator('#fin-filter-incompatible')).toHaveCount(0);
 
-  const p2pSwitch = page.locator('#fin-filter-p2p');
+  const p2pCb = page.getByRole('checkbox', {
+    name: 'Incluir P2P',
+    exact: true,
+  });
   const profitableCb = page.locator('#fin-filter-profitable');
   const subsCb = page.locator('#fin-filter-subscriptions');
   const myPlatformsCb = page.locator('#fin-filter-my-platforms');
 
-  await expect(p2pSwitch).toHaveAttribute('role', 'switch');
-  await expect(p2pSwitch).toBeChecked();
+  await expect(p2pCb).toBeChecked();
   await expect(profitableCb).not.toBeChecked();
   await expect(subsCb).not.toBeChecked();
   await expect(myPlatformsCb).toBeChecked();
@@ -3015,12 +3017,12 @@ test('accesos rápidos de Mercado: switch P2P destacado, suscripciones pagas, pa
   await subsCb.uncheck();
   await expect(bestCard).toContainText('Reba');
 
-  // Switch P2P off quita vueltas P2P y persiste tras recargar
-  await p2pSwitch.uncheck();
+  // Desactivar P2P quita las vueltas P2P y persiste tras recargar
+  await p2pCb.uncheck();
   await expect(oppsBody).not.toContainText('Binance P2P');
   await expect(bestCard).toContainText('Reba');
   await page.reload();
-  await expect(page.locator('#fin-filter-p2p')).not.toBeChecked();
+  await expect(p2pCb).not.toBeChecked();
   await expect(page.locator('#fin-opps-container tbody')).not.toContainText(
     'Binance P2P',
   );
