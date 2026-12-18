@@ -18,7 +18,7 @@ const ENTITIES_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
 const ENTITIES_STALE_MAX_MS = 72 * 60 * 60 * 1000;
 const MANUAL_REFRESH_COOLDOWN_MS = 30_000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
-const EDGE_CACHE_URL = 'https://internal.cache/finanzas/entities-catalog-v9';
+const EDGE_CACHE_URL = 'https://internal.cache/finanzas/entities-catalog-v10';
 
 interface CachedEntitiesEntry {
   snapshot: EntitiesCatalogSnapshot;

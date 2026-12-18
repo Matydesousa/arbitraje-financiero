@@ -728,6 +728,7 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
     criptoyaArsSlugs: ['fiwind', 'binance', 'saldo', 'exchange-nuevo'],
     usdtFees: {
       fiwind: { POLYGON: { withdraw: 0.5, time: 1796400000 } },
+      arq: { POLYGON: { withdraw: 0, time: 1796400000 } },
     },
     uvaValue: 2229.3,
     enrichment: {
@@ -822,11 +823,15 @@ test('catálogo de entidades: fusiona fuentes reales, preserva límites personal
   );
   expect(curatedWithTildeComm).toEqual([]);
 
-  // Deduplicación de pluscrypto -> plus y saldoar + saldo -> saldoar
+  // Deduplicación de pluscrypto -> plus, saldoar + saldo -> saldoar, y arq -> dolarapp
   expect(entities.filter((e) => e.id === 'plus')).toHaveLength(1);
   expect(entities.some((e) => e.slug === 'pluscrypto')).toBe(false);
   expect(entities.filter((e) => e.id === 'saldoar')).toHaveLength(1);
   expect(entities.some((e) => e.id === 'cy-saldo')).toBe(false);
+  expect(
+    entities.filter((e) => e.id === 'dolarapp' || e.slug === 'arq'),
+  ).toHaveLength(1);
+  expect(entities.some((e) => e.id === 'cy-arq')).toBe(false);
 
   // 100% de las entidades cuentan con resumen corto Diario/Mensual y umbral ARCA
   for (const entity of entities) {

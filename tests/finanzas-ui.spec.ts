@@ -2596,7 +2596,7 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
   const waDetails = page.locator('#fin-wa-details');
   await waDetails.locator('summary').click();
   await expect(waDetails).toHaveJSProperty('open', true);
-  expect(alertsGetCount).toBe(1);
+  await expect.poll(() => alertsGetCount).toBe(1);
   await expect(page.locator('#fin-wa-list')).toContainText(
     'Todavía no hay chats ni grupos adheridos',
   );

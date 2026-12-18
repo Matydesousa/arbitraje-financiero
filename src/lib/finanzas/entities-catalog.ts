@@ -1862,7 +1862,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     is24x7: true,
     hoursLabel: '24/7',
     comparadolarSlugs: ['arq', 'dolarapp'],
-    criptoyaSlugs: ['dolarapp'],
+    criptoyaSlugs: ['dolarapp', 'arq'],
     customLimits: (uvaValue) => ({
       daily: documentedField(
         `Opera dentro del cupo mensual por nivel KYC (Nivel 1: 2.800 USDC · Nivel 2: 15.000 USDC); en riel ARS local aplica piso BCRA de 15.000 UVAs${uvaValue ? ` (~${formatArs(15_000 * uvaValue)})` : ''}/día + topes internos de la app en Perfil > Límites.`,
@@ -3389,6 +3389,8 @@ export function mergeLiveEntityCatalog(params: {
   const records: EntityRecord[] = [];
 
   for (const seed of CURATED_ENTITIES) {
+    coveredCompara.add(seed.id.toLowerCase());
+    coveredCriptoya.add(seed.id.toLowerCase());
     const currencies = new Set(seed.currencies);
     const operations = new Set<EntityOperationType>(seed.operations);
     let logoUrl: string | null = null;
@@ -3519,7 +3521,7 @@ export function mergeLiveEntityCatalog(params: {
   // Agregar automáticamente cualquier proveedor nuevo descubierto en ComparaDólar
   for (const p of [...usdProviders, ...usdtProviders]) {
     const key = p.slug.toLowerCase();
-    if (coveredCompara.has(key)) continue;
+    if (coveredCompara.has(key) || coveredCriptoya.has(key)) continue;
     coveredCompara.add(key);
 
     const kind: EntityKind = p.isBank
@@ -3591,7 +3593,7 @@ export function mergeLiveEntityCatalog(params: {
   ]);
   for (const rawSlug of allCy) {
     const key = rawSlug.toLowerCase();
-    if (coveredCriptoya.has(key)) continue;
+    if (coveredCriptoya.has(key) || coveredCompara.has(key)) continue;
     coveredCriptoya.add(key);
 
     const isP2p = key.endsWith('p2p');
