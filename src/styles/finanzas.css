@@ -656,22 +656,28 @@
   white-space: nowrap;
 }
 
+.fin-circuit-badge[data-circuit='classic'] {
+  border-color: #f59e0b66;
+  background: #f59e0b1a;
+  color: #fde68a;
+}
+
 .fin-circuit-badge[data-circuit='direct_crypto'] {
-  border-color: var(--fin-positive-border);
-  background: var(--fin-positive-bg);
-  color: var(--fin-positive);
+  border-color: #10b98166;
+  background: #10b9811f;
+  color: #6ee7b7;
 }
 
 .fin-circuit-badge[data-circuit='bridge_4step'] {
-  border-color: #8ab7f055;
-  background: #8ab7f01a;
-  color: var(--accent);
+  border-color: #818cf866;
+  background: #6366f124;
+  color: #c7d2fe;
 }
 
 .fin-circuit-badge[data-circuit='direct_swap'] {
-  border-color: #c084fc55;
-  background: #c084fc1a;
-  color: #e9d5ff;
+  border-color: #c084fc66;
+  background: #c084fc20;
+  color: #f0abfc;
 }
 
 .fin-route {
@@ -1127,6 +1133,7 @@
   border: 1px solid #8ab7f040;
   background: #8ab7f01a;
   color: #cfe4ff;
+  white-space: nowrap;
 }
 
 .fin-coin-badge[data-coin='USDT'] {
@@ -1139,6 +1146,22 @@
   border-color: #60a5fa66;
   background: #2563eb29;
   color: #93c5fd;
+}
+
+.fin-coin-badge[data-coin='USDT-USDC'] {
+  border-color: #38bdf870;
+  background: #0284c72b;
+  color: #7dd3fc;
+}
+
+.fin-coin-badge[data-coin='USDC-USDT'] {
+  border-color: #2dd4bf70;
+  background: #0d94882b;
+  color: #5eead4;
+}
+
+.fin-table .fin-badge {
+  white-space: nowrap;
 }
 
 .fin-circuit-sub {
@@ -1156,6 +1179,7 @@
   font: inherit;
   font-size: 0.75rem;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .fin-inspect-btn:hover {

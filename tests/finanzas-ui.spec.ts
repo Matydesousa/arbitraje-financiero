@@ -3454,6 +3454,25 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
   await expect(oppsBody).not.toContainText('(24/7)');
   await expect(oppsBody).toContainText('Oficial + Swap');
   await expect(oppsBody).toContainText('Solo Cripto + Swap');
+  await expect(
+    oppsBody.locator('.fin-coin-badge[data-coin="USDT-USDC"]').first(),
+  ).toBeVisible();
+  const circuitColors = await oppsBody.evaluate(() => {
+    const pick = (c: string) => {
+      const el = document.querySelector(
+        `#fin-opps-container .fin-circuit-badge[data-circuit="${c}"]`,
+      );
+      return el ? getComputedStyle(el).color : null;
+    };
+    return [
+      pick('classic'),
+      pick('direct_crypto'),
+      pick('bridge_4step'),
+      pick('direct_swap'),
+    ];
+  });
+  expect(circuitColors.every(Boolean)).toBe(true);
+  expect(new Set(circuitColors).size).toBe(4);
   const secondRowBtn = oppsBody
     .locator('tr')
     .nth(1)

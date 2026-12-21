@@ -2213,7 +2213,7 @@ export function initializeFinanceDashboard(): void {
           'fin-coin-badge',
           `${opp.fromCoin}→${opp.toCoin}`,
         );
-        coinTag.dataset.coin = opp.toCoin;
+        coinTag.dataset.coin = `${opp.fromCoin}-${opp.toCoin}`;
         if (opp.swapMode === 'via_binance') {
           main.append(
             coinTag,
@@ -2255,7 +2255,7 @@ export function initializeFinanceDashboard(): void {
           'fin-coin-badge',
           `${opp.fromCoin}→${opp.toCoin}`,
         );
-        coinTag.dataset.coin = opp.toCoin;
+        coinTag.dataset.coin = `${opp.fromCoin}-${opp.toCoin}`;
         main.append(
           coinTag,
           createPlatformLink(opp.bank.name, opp.bank.url),
