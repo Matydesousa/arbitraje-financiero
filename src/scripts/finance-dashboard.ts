@@ -261,7 +261,7 @@ export function initializeFinanceDashboard(): void {
 
   let prefs = loadPreferences();
   let snapshot: MarketSnapshot | null = null;
-  let activeCircuit: ArbitrageCircuitMode = 'classic';
+  let activeCircuit: ArbitrageCircuitMode = 'all';
   let allComputedOpportunities: ArbitrageOpportunity[] = [];
   let opportunities: ArbitrageOpportunity[] = [];
   let allDirectOpportunities: DirectCryptoOpportunity[] = [];
@@ -1723,15 +1723,25 @@ export function initializeFinanceDashboard(): void {
           null;
         return opp ? { circuitType: 'bridge_4step', opp } : null;
       }
-      return (
-        (selectedOpportunityId
-          ? unifiedOpportunities.find(
-              (item) => item.opp.id === selectedOpportunityId,
-            )
-          : null) ??
-        unifiedOpportunities[0] ??
-        null
-      );
+      if (selectedOpportunityId) {
+        const inUnified = unifiedOpportunities.find(
+          (item) => item.opp.id === selectedOpportunityId,
+        );
+        if (inUnified) return inUnified;
+        const classicFb = allComputedOpportunities.find(
+          (o) => o.id === selectedOpportunityId,
+        );
+        if (classicFb) return { circuitType: 'classic', opp: classicFb };
+        const directFb = allDirectOpportunities.find(
+          (o) => o.id === selectedOpportunityId,
+        );
+        if (directFb) return { circuitType: 'direct_crypto', opp: directFb };
+        const bridgeFb = allBridgeOpportunities.find(
+          (o) => o.id === selectedOpportunityId,
+        );
+        if (bridgeFb) return { circuitType: 'bridge_4step', opp: bridgeFb };
+      }
+      return unifiedOpportunities[0] ?? null;
     };
 
     const activeItem = resolveSelectedItem();

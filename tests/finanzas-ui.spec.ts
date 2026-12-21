@@ -688,6 +688,7 @@ test('dashboard /finanzas: mejor oportunidad, recálculo de capital, plataformas
   await expect(page.locator('.site-header .language-switch a')).toHaveCount(2);
 
   // Mejor oportunidad: Brubank -> Fiwind -> Let'sBit (excluye banco cerrado y stale)
+  await page.locator('#fin-circuit-tab-classic').click();
   const bestCard = page.locator('.fin-best-card');
   await expect(bestCard).toContainText('Brubank');
   await expect(bestCard).toContainText('Fiwind');
@@ -2248,7 +2249,8 @@ test('USDC a la par de USDT en Mercado (vueltas separadas, redes propias, pesta�
 
   await page.goto('/finanzas');
 
-  // 1. Mismas entidades generan 2 vueltas separadas (USDC #1 y USDT #2)
+  // 1. Mismas entidades generan 2 vueltas separadas (USDC #1 y USDT #2) en Oficial → Cripto
+  await page.locator('#fin-circuit-tab-classic').click();
   const bestCard = page.locator('.fin-best-card');
   const rows = page.locator('#fin-opps-container tbody tr');
   await expect(page.locator('#fin-opps-count')).toContainText('2 vueltas');
@@ -3390,18 +3392,27 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
   const bestContainer = page.locator('#fin-best-container');
   const oppsBody = page.locator('#fin-opps-container tbody');
 
-  // 1. Por defecto: Con Dólar
+  // 1. Por defecto: Todas (primera pestaña) con los nombres claros de la Opción A
+  await expect(tabAll).toHaveAttribute('aria-selected', 'true');
+  await expect(tabAll).toContainText('Todas');
+  await expect(tabClassic).toContainText('Oficial → Cripto');
+  await expect(tabDirect).toContainText('Solo Cripto (24/7)');
+  await expect(tabBridge4).toContainText('Oficial + Swap');
+  await expect(oppsBody.locator('.fin-circuit-badge').first()).toBeVisible();
+
+  // 2. Teclado ArrowRight desde Todas -> Oficial → Cripto -> Solo Cripto (24/7)
+  await tabAll.focus();
+  await page.keyboard.press('ArrowRight');
   await expect(tabClassic).toHaveAttribute('aria-selected', 'true');
+  await expect(tabClassic).toBeFocused();
   await expect(bestContainer.locator('.fin-route')).toBeVisible();
 
-  // 2. Teclado ArrowRight cambia a Directas 24/7 y enfoca la pestaña
-  await tabClassic.focus();
   await page.keyboard.press('ArrowRight');
   await expect(tabDirect).toHaveAttribute('aria-selected', 'true');
   await expect(tabDirect).toBeFocused();
   await expect(bestContainer.locator('.fin-route--2')).toBeVisible();
 
-  // Cambiar red en Directas 24/7 (sin P2P -> Fiwind -> SatoshiTango TON/POLYGON)
+  // Cambiar red en Solo Cripto (24/7) (sin P2P -> Fiwind -> SatoshiTango TON/POLYGON)
   await page
     .getByRole('checkbox', { name: 'Incluir P2P', exact: true })
     .uncheck();
@@ -3417,17 +3428,20 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
     bestContainer.locator('.fin-network-option[data-network-id="POLYGON"]'),
   ).toHaveAttribute('aria-pressed', 'true');
 
-  // 3. Puente 4 pasos muestra .fin-route--4 con swap y comisión
+  // 3. Oficial + Swap muestra .fin-route--4 con swap y comisión
   await tabBridge4.click();
   await expect(tabBridge4).toHaveAttribute('aria-selected', 'true');
   await expect(bestContainer.locator('.fin-route--4')).toBeVisible();
   await expect(bestContainer).toContainText('Swap');
   await expect(bestContainer).toContainText('fee');
 
-  // 4. Todas mezcla badges de los 3 circuitos y "Ver vuelta" actualiza el panel superior
+  // 4. Todas mezcla badges con los mismos nombres y "Ver vuelta" actualiza el panel superior
   await tabAll.click();
   await expect(tabAll).toHaveAttribute('aria-selected', 'true');
   await expect(oppsBody.locator('.fin-circuit-badge').first()).toBeVisible();
+  await expect(oppsBody).toContainText('Oficial → Cripto');
+  await expect(oppsBody).toContainText('Solo Cripto (24/7)');
+  await expect(oppsBody).toContainText('Oficial + Swap');
   const secondRowBtn = oppsBody
     .locator('tr')
     .nth(1)

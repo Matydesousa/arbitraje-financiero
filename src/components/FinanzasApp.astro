@@ -392,10 +392,25 @@ const t = getFinanzasCopy(locale);
         >
           <button
             type="button"
-            id="fin-circuit-tab-classic"
+            id="fin-circuit-tab-all"
             class="fin-tab"
             role="tab"
             aria-selected="true"
+            data-circuit-tab="all"
+          >
+            <span class="fin-tab-label">{t.circuitAll}</span>
+            <span
+              class="fin-tab-pill fin-num"
+              data-circuit-pill="all"
+              hidden
+            ></span>
+          </button>
+          <button
+            type="button"
+            id="fin-circuit-tab-classic"
+            class="fin-tab"
+            role="tab"
+            aria-selected="false"
             data-circuit-tab="classic"
           >
             <span class="fin-tab-label">{t.circuitClassic}</span>
@@ -432,21 +447,6 @@ const t = getFinanzasCopy(locale);
             <span
               class="fin-tab-pill fin-num"
               data-circuit-pill="bridge_4step"
-              hidden
-            ></span>
-          </button>
-          <button
-            type="button"
-            id="fin-circuit-tab-all"
-            class="fin-tab"
-            role="tab"
-            aria-selected="false"
-            data-circuit-tab="all"
-          >
-            <span class="fin-tab-label">{t.circuitAll}</span>
-            <span
-              class="fin-tab-pill fin-num"
-              data-circuit-pill="all"
               hidden
             ></span>
           </button>
