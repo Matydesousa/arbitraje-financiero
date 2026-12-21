@@ -90,6 +90,15 @@ export function normalizeWhatsappPhone(raw: string): string | null {
   return digits;
 }
 
+export function normalizeCallMeBotApiKey(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function normalizeSubscriberLabel(raw: string | undefined): string {
   if (typeof raw !== 'string') return '';
   return raw.trim().replace(/\s+/g, ' ').slice(0, 40);
@@ -639,13 +648,20 @@ export function isWithinQuietHoursArt(
 export function toPublicAlertSubscriber(
   subscriber: WhatsappAlertSubscriber,
 ): WhatsappAlertPublicSubscriber {
+  const provider =
+    subscriber.provider === 'callmebot' ? 'callmebot' : 'green_api';
+  const isGreen = provider === 'green_api';
   return {
     id: subscriber.id,
     label: subscriber.label,
-    provider: 'green_api',
-    isGroupChat: isGreenApiGroupChatId(subscriber.phone),
-    greenApiInstanceId: subscriber.greenApiInstanceId ?? null,
-    maskedPhone: maskGreenApiTarget(subscriber.phone),
+    provider,
+    isGroupChat: isGreen ? isGreenApiGroupChatId(subscriber.phone) : false,
+    greenApiInstanceId: isGreen
+      ? (subscriber.greenApiInstanceId ?? null)
+      : null,
+    maskedPhone: isGreen
+      ? maskGreenApiTarget(subscriber.phone)
+      : maskWhatsappPhone(subscriber.phone),
     maskedApiKey: maskApiKey(subscriber.apiKey),
     enabled: subscriber.enabled,
     createdAt: subscriber.createdAt,
@@ -658,6 +674,40 @@ export function toPublicAlertSubscriber(
     lastError: subscriber.lastError,
     aboveSinceAt: subscriber.aboveSinceAt ?? null,
   };
+}
+
+export function buildCallMeBotUrl(
+  phone: string,
+  apiKey: string,
+  text: string,
+): string {
+  const cleanPhone = normalizeWhatsappPhone(phone) ?? phone.replace(/\D/g, '');
+  return `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+    cleanPhone,
+  )}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(apiKey)}`;
+}
+
+const CALLMEBOT_ERROR_PATTERN =
+  /\b(error|invalid|apikey\s+is\s+invalid|not\s+authorized|blocked|failed|phone\s+number\s+is\s+not)\b/i;
+
+export function isCallMeBotResponseOk(
+  status: number,
+  bodyText: string,
+): { ok: boolean; error?: string } {
+  if (status < 200 || status >= 300) {
+    return { ok: false, error: `HTTP ${status}` };
+  }
+  const clean = bodyText
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (CALLMEBOT_ERROR_PATTERN.test(clean)) {
+    return {
+      ok: false,
+      error: clean.slice(0, 140) || 'Respuesta inválida de CallMeBot',
+    };
+  }
+  return { ok: true };
 }
 
 /**

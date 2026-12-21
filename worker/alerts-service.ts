@@ -2,21 +2,25 @@ import { bucketVolumeUsdt } from '../src/lib/finanzas/arbitrage';
 import {
   ALERT_MAX_SUBSCRIBERS,
   GREEN_API_DEFAULT_URL,
+  buildCallMeBotUrl,
   buildGreenApiGetContactsUrl,
   buildGreenApiSendMessageUrl,
   evaluateSubscriberAlert,
   formatWhatsappTestMessage,
   getWhatsappAlertsConfig,
   haveAlertEvaluationRulesChanged,
+  isCallMeBotResponseOk,
   isGreenApiGroupChatId,
   isGreenApiResponseOk,
   maskGreenApiTarget,
   normalizeAlertPreferences,
+  normalizeCallMeBotApiKey,
   normalizeGreenApiChatId,
   normalizeGreenApiInstanceId,
   normalizeGreenApiToken,
   normalizeGreenApiUrl,
   normalizeSubscriberLabel,
+  normalizeWhatsappPhone,
   resolveFinanzasPageUrl,
   selectBestAlertOpportunitiesForPreferences,
   toPublicAlertSubscriber,
@@ -27,6 +31,7 @@ import type {
   GreenApiChatItem,
   MarketSnapshot,
   WhatsappAlertPreferences,
+  WhatsappAlertProvider,
   WhatsappAlertPublicSubscriber,
   WhatsappAlertSubscriber,
   WhatsappAlertsListResponse,
@@ -43,20 +48,41 @@ function sanitizeSubscriber(raw: unknown): WhatsappAlertSubscriber | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const id = typeof obj.id === 'string' && obj.id ? obj.id : null;
-  const phone =
-    typeof obj.phone === 'string' ? normalizeGreenApiChatId(obj.phone) : null;
-  const apiKey =
-    typeof obj.apiKey === 'string' ? normalizeGreenApiToken(obj.apiKey) : null;
-  const greenApiUrl = normalizeGreenApiUrl(
-    typeof obj.greenApiUrl === 'string' ? obj.greenApiUrl : null,
-  );
-  const greenApiInstanceId =
-    typeof obj.greenApiInstanceId === 'string'
-      ? normalizeGreenApiInstanceId(obj.greenApiInstanceId)
-      : null;
+  const provider: WhatsappAlertProvider =
+    obj.provider === 'callmebot' ? 'callmebot' : 'green_api';
 
-  if (!id || !phone || !apiKey || !greenApiUrl || !greenApiInstanceId) {
-    return null;
+  let phone: string | null = null;
+  let apiKey: string | null = null;
+  let greenApiUrl: string | undefined;
+  let greenApiInstanceId: string | undefined;
+
+  if (provider === 'callmebot') {
+    phone =
+      typeof obj.phone === 'string' ? normalizeWhatsappPhone(obj.phone) : null;
+    apiKey =
+      typeof obj.apiKey === 'string'
+        ? normalizeCallMeBotApiKey(obj.apiKey)
+        : null;
+    if (!id || !phone || !apiKey) return null;
+  } else {
+    phone =
+      typeof obj.phone === 'string' ? normalizeGreenApiChatId(obj.phone) : null;
+    apiKey =
+      typeof obj.apiKey === 'string'
+        ? normalizeGreenApiToken(obj.apiKey)
+        : null;
+    const validUrl = normalizeGreenApiUrl(
+      typeof obj.greenApiUrl === 'string' ? obj.greenApiUrl : null,
+    );
+    const validInstanceId =
+      typeof obj.greenApiInstanceId === 'string'
+        ? normalizeGreenApiInstanceId(obj.greenApiInstanceId)
+        : null;
+    if (!id || !phone || !apiKey || !validUrl || !validInstanceId) {
+      return null;
+    }
+    greenApiUrl = validUrl;
+    greenApiInstanceId = validInstanceId;
   }
 
   const lastAlertState = obj.lastAlertState === 'above' ? 'above' : 'below';
@@ -77,11 +103,10 @@ function sanitizeSubscriber(raw: unknown): WhatsappAlertSubscriber | null {
     label: normalizeSubscriberLabel(
       typeof obj.label === 'string' ? obj.label : '',
     ),
-    provider: 'green_api',
+    provider,
     phone,
     apiKey,
-    greenApiUrl,
-    greenApiInstanceId,
+    ...(provider === 'green_api' ? { greenApiUrl, greenApiInstanceId } : {}),
     enabled: obj.enabled !== false,
     createdAt:
       typeof obj.createdAt === 'string' && obj.createdAt
@@ -196,11 +221,47 @@ export async function sendGreenApiMessage(
   }
 }
 
+export async function sendCallMeBotMessage(
+  phone: string,
+  apiKey: string,
+  text: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: boolean; error?: string }> {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), GREEN_API_TIMEOUT_MS);
+  try {
+    const url = buildCallMeBotUrl(phone, apiKey, text);
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/plain, text/html, */*',
+      },
+    });
+    const bodyText = await response.text();
+    return isCallMeBotResponseOk(response.status, bodyText);
+  } catch (error) {
+    const detail =
+      error instanceof Error
+        ? error.message
+        : 'Error de red al enviar por CallMeBot';
+    return {
+      ok: false,
+      error: detail.slice(0, 140),
+    };
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
 async function sendSubscriberMessage(
   sub: WhatsappAlertSubscriber,
   text: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (sub.provider === 'callmebot') {
+    return sendCallMeBotMessage(sub.phone, sub.apiKey, text, fetchImpl);
+  }
   const apiUrl = normalizeGreenApiUrl(sub.greenApiUrl) ?? GREEN_API_DEFAULT_URL;
   const instanceId = sub.greenApiInstanceId ?? '';
   if (!instanceId) {
@@ -350,6 +411,7 @@ export async function getWhatsappAlertsPayload(
 export async function addAlertSubscriber(
   env: WorkerEnv,
   input: {
+    provider?: WhatsappAlertProvider;
     phone: string;
     apiKey: string;
     greenApiUrl?: string;
@@ -372,45 +434,74 @@ export async function addAlertSubscriber(
     }
   | { ok: false; status: 400 | 409; error: string }
 > {
-  const normalizedGreenUrl = normalizeGreenApiUrl(input.greenApiUrl);
-  if (!normalizedGreenUrl) {
-    return {
-      ok: false,
-      status: 400,
-      error:
-        'Ingresá una apiUrl válida de Green-API (ej. https://api.green-api.com).',
-    };
-  }
+  const provider: WhatsappAlertProvider =
+    input.provider === 'callmebot' ? 'callmebot' : 'green_api';
 
-  const normalizedGreenInstanceId = normalizeGreenApiInstanceId(
-    input.greenApiInstanceId ?? '',
-  );
-  if (!normalizedGreenInstanceId) {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Ingresá un idInstance válido (solo dígitos, 4 a 20 caracteres).',
-    };
-  }
+  let normalizedTarget: string | null = null;
+  let normalizedKey: string | null = null;
+  let normalizedGreenUrl: string | undefined;
+  let normalizedGreenInstanceId: string | undefined;
 
-  const normalizedKey = normalizeGreenApiToken(input.apiKey);
-  if (!normalizedKey) {
-    return {
-      ok: false,
-      status: 400,
-      error:
-        'Ingresá un apiTokenInstance válido de Green-API (16 a 128 caracteres).',
-    };
-  }
-
-  const normalizedTarget = normalizeGreenApiChatId(input.phone);
-  if (!normalizedTarget) {
-    return {
-      ok: false,
-      status: 400,
-      error:
-        'Ingresá un WhatsApp válido (+54 9 11...) o un ID de grupo terminado en @g.us.',
-    };
+  if (provider === 'callmebot') {
+    normalizedTarget = normalizeWhatsappPhone(input.phone);
+    if (!normalizedTarget) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Ingresá un número de WhatsApp válido con código de país (ej. +54 9 11 1234 5678).',
+      };
+    }
+    normalizedKey = normalizeCallMeBotApiKey(input.apiKey);
+    if (!normalizedKey) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Ingresá una API key válida de CallMeBot (4 a 64 caracteres alfanuméricos).',
+      };
+    }
+  } else {
+    const validUrl = normalizeGreenApiUrl(input.greenApiUrl);
+    if (!validUrl) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Ingresá una apiUrl válida de Green-API (ej. https://api.green-api.com).',
+      };
+    }
+    const validInstanceId = normalizeGreenApiInstanceId(
+      input.greenApiInstanceId ?? '',
+    );
+    if (!validInstanceId) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Ingresá un idInstance válido (solo dígitos, 4 a 20 caracteres).',
+      };
+    }
+    normalizedKey = normalizeGreenApiToken(input.apiKey);
+    if (!normalizedKey) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Ingresá un apiTokenInstance válido de Green-API (16 a 128 caracteres).',
+      };
+    }
+    normalizedTarget = normalizeGreenApiChatId(input.phone);
+    if (!normalizedTarget) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Ingresá un WhatsApp válido (+54 9 11...) o un ID de grupo terminado en @g.us.',
+      };
+    }
+    normalizedGreenUrl = validUrl;
+    normalizedGreenInstanceId = validInstanceId;
   }
 
   const prefsValidation = validateAlertPreferencesInput(input.preferences);
@@ -423,11 +514,20 @@ export async function addAlertSubscriber(
   }
 
   const { subscribers } = await loadAlertSubscribers(env);
-  if (subscribers.some((item) => item.phone === normalizedTarget)) {
+  if (
+    subscribers.some(
+      (item) =>
+        (item.provider ?? 'green_api') === provider &&
+        item.phone === normalizedTarget,
+    )
+  ) {
     return {
       ok: false,
       status: 409,
-      error: 'Ese chat o grupo de WhatsApp ya está adherido.',
+      error:
+        provider === 'callmebot'
+          ? 'Ese número de WhatsApp ya está adherido con CallMeBot.'
+          : 'Ese chat o grupo de WhatsApp ya está adherido.',
     };
   }
 
@@ -444,11 +544,15 @@ export async function addAlertSubscriber(
   const created: WhatsappAlertSubscriber = {
     id: crypto.randomUUID(),
     label,
-    provider: 'green_api',
+    provider,
     phone: normalizedTarget,
     apiKey: normalizedKey,
-    greenApiUrl: normalizedGreenUrl,
-    greenApiInstanceId: normalizedGreenInstanceId,
+    ...(provider === 'green_api'
+      ? {
+          greenApiUrl: normalizedGreenUrl,
+          greenApiInstanceId: normalizedGreenInstanceId,
+        }
+      : {}),
     enabled: true,
     createdAt: new Date(nowMs).toISOString(),
     preferences: prefsValidation.preferences,

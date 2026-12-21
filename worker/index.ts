@@ -305,6 +305,7 @@ const handler: WorkerHandler = {
 
       if (request.method === 'POST') {
         const result = await addAlertSubscriber(env, {
+          provider: body.provider === 'callmebot' ? 'callmebot' : 'green_api',
           phone: typeof body.phone === 'string' ? body.phone : '',
           apiKey: typeof body.apiKey === 'string' ? body.apiKey : '',
           greenApiUrl:

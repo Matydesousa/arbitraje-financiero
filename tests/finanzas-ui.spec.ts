@@ -2400,7 +2400,7 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
   interface MockSub {
     id: string;
     label: string;
-    provider?: 'green_api';
+    provider?: 'green_api' | 'callmebot';
     isGroupChat?: boolean;
     greenApiInstanceId?: string | null;
     maskedPhone: string;
@@ -2487,6 +2487,7 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
 
     if (method === 'POST') {
       const body = route.request().postDataJSON() as {
+        provider?: 'green_api' | 'callmebot';
         greenApiUrl?: string;
         greenApiInstanceId?: string;
         label?: string;
@@ -2496,13 +2497,17 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
       };
       lastPostBody = body as Record<string, unknown>;
       const cleanKey = (body.apiKey ?? '').trim();
-      const isGroup = (body.phone ?? '').endsWith('@g.us');
+      const provider =
+        body.provider === 'callmebot' ? 'callmebot' : 'green_api';
+      const isGroup =
+        provider === 'green_api' && (body.phone ?? '').endsWith('@g.us');
       const created: MockSub = {
         id: `wa-sub-${subscribers.length + 1}`,
         label: (body.label ?? '').trim(),
-        provider: 'green_api',
+        provider,
         isGroupChat: isGroup,
-        greenApiInstanceId: body.greenApiInstanceId ?? null,
+        greenApiInstanceId:
+          provider === 'green_api' ? (body.greenApiInstanceId ?? null) : null,
         maskedPhone: isGroup ? 'Grupo ••••3697' : '+5491 ••••5678',
         maskedApiKey: `•••${cleanKey.slice(-3)}`,
         enabled: true,
@@ -2602,11 +2607,13 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
   await expect(page.locator('#fin-wa-list')).toContainText(
     'Todavía no hay chats ni grupos adheridos',
   );
-  // Sin elementos de CallMeBot en el DOM; guía y formulario Green-API visibles de entrada
+  // Sin botón de alta CallMeBot; Green-API es el proveedor por defecto y CallMeBot es opción secundaria
   await expect(page.locator('#fin-wa-open-chat')).toHaveCount(0);
-  await expect(page.locator('#fin-wa-provider-callmebot')).toHaveCount(0);
+  await expect(page.locator('#fin-wa-provider-greenapi')).toBeChecked();
+  await expect(page.locator('#fin-wa-provider-callmebot')).not.toBeChecked();
   await expect(page.locator('#fin-wa-guide-greenapi')).toBeVisible();
   await expect(page.locator('#fin-wa-greenapi-fields')).toBeVisible();
+  await expect(page.locator('#fin-wa-callmebot-fields')).toBeHidden();
   await expect(page.locator('#fin-wa-open-greenapi')).toHaveAttribute(
     'href',
     'https://console.green-api.com/',
@@ -2726,7 +2733,35 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
   await item.getByRole('button', { name: 'Activar' }).click();
   await expect(item).toContainText('Activa');
 
-  // Eliminar
+  // También se puede adherir un aviso personal por CallMeBot (API key existente) en paralelo
+  await page.locator('#fin-wa-provider-callmebot').check();
+  await expect(page.locator('#fin-wa-callmebot-fields')).toBeVisible();
+  await expect(page.locator('#fin-wa-greenapi-fields')).toBeHidden();
+  await page.locator('#fin-wa-label').fill('Personal Matías');
+  await page.locator('#fin-wa-phone').fill('+54 9 11 1234 5678');
+  await page.locator('#fin-wa-apikey').fill('987654');
+  await page.locator('#fin-wa-submit').click();
+  await expect(page.locator('#fin-wa-list .fin-wa-item')).toHaveCount(2);
+  await expect(page.locator('#fin-wa-list .fin-wa-item').nth(1)).toContainText(
+    'CallMeBot',
+  );
+
+  // Responsive sin desbordamiento en 320px/390px/768px/1440px
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `overflow alertas WhatsApp en ${width}px`,
+    ).toBeLessThanOrEqual(width);
+  }
+
+  // Eliminar ambos
+  await page
+    .locator('#fin-wa-list .fin-wa-item')
+    .nth(1)
+    .getByRole('button', { name: 'Eliminar' })
+    .click();
+  await expect(page.locator('#fin-wa-list .fin-wa-item')).toHaveCount(1);
   await item.getByRole('button', { name: 'Eliminar' }).click();
   await expect(page.locator('#fin-wa-list .fin-wa-item')).toHaveCount(0);
   await expect(page.locator('#fin-wa-list')).toContainText(

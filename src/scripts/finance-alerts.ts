@@ -79,6 +79,21 @@ export function createWhatsappAlertsController(options: {
   const labelInput = document.getElementById(
     'fin-wa-label',
   ) as HTMLInputElement | null;
+  const providerGreenRadio = document.getElementById(
+    'fin-wa-provider-greenapi',
+  ) as HTMLInputElement | null;
+  const providerCallMeBotRadio = document.getElementById(
+    'fin-wa-provider-callmebot',
+  ) as HTMLInputElement | null;
+  const greenGuideEl = document.getElementById('fin-wa-guide-greenapi');
+  const greenFieldsEl = document.getElementById('fin-wa-greenapi-fields');
+  const callmebotFieldsEl = document.getElementById('fin-wa-callmebot-fields');
+  const phoneInput = document.getElementById(
+    'fin-wa-phone',
+  ) as HTMLInputElement | null;
+  const apiKeyInput = document.getElementById(
+    'fin-wa-apikey',
+  ) as HTMLInputElement | null;
   const greenUrlInput = document.getElementById(
     'fin-wa-green-url',
   ) as HTMLInputElement | null;
@@ -114,6 +129,17 @@ export function createWhatsappAlertsController(options: {
   let currentPlatforms: SelectedPlatformsSnapshot = getSelectedPlatforms
     ? getSelectedPlatforms()
     : { selectedBanks: null, selectedExchanges: null, enabledPlans: [] };
+
+  function getSelectedProvider(): 'green_api' | 'callmebot' {
+    return providerCallMeBotRadio?.checked ? 'callmebot' : 'green_api';
+  }
+
+  function syncProviderUi(): void {
+    const isCallMeBot = getSelectedProvider() === 'callmebot';
+    if (greenGuideEl) greenGuideEl.hidden = isCallMeBot;
+    if (greenFieldsEl) greenFieldsEl.hidden = isCallMeBot;
+    if (callmebotFieldsEl) callmebotFieldsEl.hidden = !isCallMeBot;
+  }
 
   function setFeedback(
     text: string | null,
@@ -619,10 +645,18 @@ export function createWhatsappAlertsController(options: {
         ? `${sub.label} (${sub.maskedPhone})`
         : sub.maskedPhone;
       head.appendChild(el('strong', 'fin-wa-item-title', titleText));
-      if (sub.isGroupChat) {
-        const groupBadge = el('span', 'fin-badge', copy.waGroupBadge);
-        groupBadge.dataset.tone = 'accent';
-        head.appendChild(groupBadge);
+      if (sub.provider === 'callmebot') {
+        const provBadge = el('span', 'fin-badge', copy.waBadgeCallMeBot);
+        provBadge.dataset.tone = 'warning';
+        head.appendChild(provBadge);
+      } else {
+        const provBadge = el(
+          'span',
+          'fin-badge',
+          sub.isGroupChat ? copy.waGroupBadge : copy.waBadgeGreenApi,
+        );
+        provBadge.dataset.tone = 'accent';
+        head.appendChild(provBadge);
       }
       const keyPrefix = sub.greenApiInstanceId
         ? `#${sub.greenApiInstanceId} · ${sub.maskedApiKey}`
@@ -792,21 +826,47 @@ export function createWhatsappAlertsController(options: {
 
   async function handleSubscribe(): Promise<void> {
     if (!submitBtn) return;
+    const provider = getSelectedProvider();
     const label = labelInput?.value.trim() ?? '';
     const sendWelcome = welcomeCheck?.checked ?? true;
     const preferences: WhatsappAlertPreferences = {
       ...DEFAULT_WHATSAPP_ALERT_PREFERENCES,
     };
 
-    const requestBody = {
-      greenApiUrl: greenUrlInput?.value.trim() || undefined,
-      greenApiInstanceId: greenInstanceInput?.value.trim() ?? '',
-      phone: greenChatInput?.value.trim() ?? '',
-      apiKey: greenTokenInput?.value.trim() ?? '',
-      label,
-      sendWelcome,
-      preferences,
-    };
+    let requestBody: Record<string, unknown>;
+    if (provider === 'callmebot') {
+      const phone = phoneInput?.value.trim() ?? '';
+      const apiKey = apiKeyInput?.value.trim() ?? '';
+      if (!phone) {
+        markFieldInvalid(phoneInput);
+        setFeedback(copy.waPhoneInput, 'negative');
+        return;
+      }
+      if (!apiKey) {
+        markFieldInvalid(apiKeyInput);
+        setFeedback(copy.waApiKeyInput, 'negative');
+        return;
+      }
+      requestBody = {
+        provider: 'callmebot',
+        phone,
+        apiKey,
+        label,
+        sendWelcome,
+        preferences,
+      };
+    } else {
+      requestBody = {
+        provider: 'green_api',
+        greenApiUrl: greenUrlInput?.value.trim() || undefined,
+        greenApiInstanceId: greenInstanceInput?.value.trim() ?? '',
+        phone: greenChatInput?.value.trim() ?? '',
+        apiKey: greenTokenInput?.value.trim() ?? '',
+        label,
+        sendWelcome,
+        preferences,
+      };
+    }
 
     submitBtn.disabled = true;
     submitBtn.textContent = copy.waSubscribingBtn;
@@ -841,9 +901,14 @@ export function createWhatsappAlertsController(options: {
       renderList();
 
       if (labelInput) labelInput.value = '';
-      if (greenChatInput) greenChatInput.value = '';
-      if (greenGroupsSelect) greenGroupsSelect.value = '';
-      if (greenGroupsWrapEl) greenGroupsWrapEl.hidden = true;
+      if (provider === 'callmebot') {
+        if (phoneInput) phoneInput.value = '';
+        if (apiKeyInput) apiKeyInput.value = '';
+      } else {
+        if (greenChatInput) greenChatInput.value = '';
+        if (greenGroupsSelect) greenGroupsSelect.value = '';
+        if (greenGroupsWrapEl) greenGroupsWrapEl.hidden = true;
+      }
 
       if (sendWelcome && !payload.welcomeSent && payload.welcomeError) {
         setFeedback(
@@ -1031,9 +1096,16 @@ export function createWhatsappAlertsController(options: {
     greenInstanceInput,
     greenTokenInput,
     greenChatInput,
+    phoneInput,
+    apiKeyInput,
   ]) {
     input?.addEventListener('input', () => clearFieldInvalid(input));
   }
+
+  for (const radio of [providerGreenRadio, providerCallMeBotRadio]) {
+    radio?.addEventListener('change', syncProviderUi);
+  }
+  syncProviderUi();
 
   greenFetchGroupsBtn?.addEventListener('click', () => {
     void handleFetchGreenGroups();

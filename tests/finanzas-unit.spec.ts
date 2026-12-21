@@ -80,17 +80,20 @@ import {
   ALERT_REMINDER_INTERVAL_MS,
   DEFAULT_FINANZAS_PAGE_URL,
   GREEN_API_DEFAULT_URL,
+  buildCallMeBotUrl,
   buildGreenApiGetContactsUrl,
   buildGreenApiSendMessageUrl,
   computeProfitTier,
   evaluateSubscriberAlert,
   haveAlertEvaluationRulesChanged,
+  isCallMeBotResponseOk,
   isGreenApiResponseOk,
   isWithinQuietHoursArt,
   maskApiKey,
   maskGreenApiTarget,
   maskWhatsappPhone,
   normalizeAlertPreferences,
+  normalizeCallMeBotApiKey,
   normalizeGreenApiChatId,
   normalizeGreenApiInstanceId,
   normalizeGreenApiToken,
@@ -5122,4 +5125,153 @@ test('multi-circuito: parseo USDCUSDT, Directas 24/7, Puente 4 pasos (at_buy/at_
       );
     }
   }
+});
+
+test('CallMeBot opcional junto a Green-API: validadores, alta simultánea y despacho dual', async () => {
+  expect(normalizeCallMeBotApiKey('123456')).toBe('123456');
+  expect(normalizeCallMeBotApiKey('ab')).toBeNull();
+  expect(normalizeCallMeBotApiKey('bad key!')).toBeNull();
+
+  const url = buildCallMeBotUrl('+54 9 11 1234 5678', '123456', 'Hola!');
+  expect(url).toContain('https://api.callmebot.com/whatsapp.php?');
+  expect(url).toContain('phone=5491112345678');
+  expect(url).toContain('apikey=123456');
+
+  expect(isCallMeBotResponseOk(200, 'Message queued').ok).toBe(true);
+  expect(isCallMeBotResponseOk(200, 'APIKey is invalid').ok).toBe(false);
+  expect(isCallMeBotResponseOk(502, 'Bad gateway').ok).toBe(false);
+
+  const store = new Map<string, unknown>();
+  const kv: KVNamespaceLike = {
+    get: async (key) => (store.has(key) ? store.get(key) : null),
+    put: async (key, value) => {
+      store.set(key, JSON.parse(value));
+    },
+    delete: async (key) => {
+      store.delete(key);
+    },
+  };
+  const env: WorkerEnv = {
+    ASSETS: { fetch: async () => new Response('ok') },
+    FINANZAS_HISTORY: kv,
+    PUBLIC_SITE_URL: 'https://arbitraje-financiero.matydesousa.workers.dev',
+  };
+
+  const calls: Array<{ url: string; method: string }> = [];
+  const mockFetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    const reqUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    calls.push({ url: reqUrl, method: init?.method ?? 'GET' });
+    if (reqUrl.includes('callmebot.com')) {
+      return new Response('Message queued', { status: 200 });
+    }
+    return new Response(JSON.stringify({ idMessage: 'ok-msg-1' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  // Alta 1: grupo en Green-API
+  const groupRes = await addAlertSubscriber(
+    env,
+    {
+      provider: 'green_api',
+      greenApiUrl: 'https://7107.api.greenapi.com',
+      greenApiInstanceId: '710722859607',
+      phone: '120363352639283697@g.us',
+      apiKey: 'greenTokenDePrueba123456',
+      label: 'Grupo Equipo',
+      sendWelcome: false,
+    },
+    { fetchImpl: mockFetch, nowMs: Date.parse('2026-12-21T14:00:00.000Z') },
+  );
+  expect(groupRes.ok).toBe(true);
+  if (groupRes.ok) {
+    expect(groupRes.subscriber.provider).toBe('green_api');
+    expect(groupRes.subscriber.isGroupChat).toBe(true);
+  }
+
+  // Alta 2: aviso personal por CallMeBot con API key existente
+  const cmbRes = await addAlertSubscriber(
+    env,
+    {
+      provider: 'callmebot',
+      phone: '+54 9 11 1234 5678',
+      apiKey: '987654',
+      label: 'Yo (CallMeBot)',
+      sendWelcome: true,
+    },
+    { fetchImpl: mockFetch, nowMs: Date.parse('2026-12-21T14:00:00.000Z') },
+  );
+  expect(cmbRes.ok).toBe(true);
+  if (cmbRes.ok) {
+    expect(cmbRes.subscriber.provider).toBe('callmebot');
+    expect(cmbRes.subscriber.isGroupChat).toBe(false);
+    expect(cmbRes.subscriber.greenApiInstanceId).toBeNull();
+    expect(cmbRes.welcomeSent).toBe(true);
+  }
+
+  expect(calls.length).toBe(1);
+  expect(calls[0].url).toContain('api.callmebot.com/whatsapp.php');
+
+  // Despacho simultáneo a ambos proveedores en el mismo ciclo
+  calls.length = 0;
+  const nowSec = Math.floor(Date.parse('2026-12-21T14:05:00.000Z') / 1000);
+  const snap: MarketSnapshot = {
+    fetchedAt: '2026-12-21T14:05:00.000Z',
+    capitalArs: 1_000_000,
+    volumeUsdt: 600,
+    referenceUsdAsk: 1600,
+    cached: false,
+    sources: {
+      comparadolar: { ok: true, status: 'live', updatedAt: null },
+      usdtUsd: { ok: true, status: 'live', updatedAt: null },
+      usdtArs: { ok: true, status: 'live', updatedAt: null },
+      fees: { ok: true, status: 'live', updatedAt: null },
+    },
+    officialUsd: [
+      makeBank({
+        slug: 'brubank',
+        name: 'Brubank',
+        ask: 1600,
+        is24x7: true,
+        marketStatus: 'open',
+      }),
+    ],
+    usdtUsd: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalAsk: 1.0,
+        time: nowSec,
+        usdDepositMethod: 'cbu_ar',
+      }),
+    ],
+    usdtArs: [
+      makeCrypto({
+        slug: 'fiwind',
+        name: 'Fiwind',
+        totalBid: 1620, // +1,25 % neto
+        time: nowSec,
+        arsWithdrawMethod: 'cvu_cbu',
+      }),
+    ],
+    usdtFees: {},
+    opportunities: [],
+  };
+
+  const dispatch = await dispatchWhatsappAlertsForSnapshot(env, snap, {
+    fetchImpl: mockFetch,
+    nowMs: Date.parse('2026-12-21T14:05:00.000Z'),
+  });
+  expect(dispatch.sent).toBe(2);
+  expect(calls.some((c) => c.url.includes('7107.api.greenapi.com'))).toBe(true);
+  expect(calls.some((c) => c.url.includes('api.callmebot.com'))).toBe(true);
 });

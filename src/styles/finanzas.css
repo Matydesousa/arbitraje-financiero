@@ -2788,10 +2788,51 @@
   min-width: 0;
 }
 
-.fin-wa-green-fields {
+.fin-wa-green-fields,
+.fin-wa-callmebot-fields {
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+
+.fin-wa-green-fields[hidden],
+.fin-wa-callmebot-fields[hidden] {
+  display: none;
+}
+
+.fin-wa-provider-fieldset {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0b142666;
+  min-width: 0;
+}
+
+.fin-wa-provider-fieldset legend {
+  padding: 0 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fin-wa-provider-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+}
+
+.fin-wa-callmebot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .fin-wa-callmebot-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fin-wa-green-chat-row {

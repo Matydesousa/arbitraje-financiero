@@ -254,6 +254,31 @@ const t = getFinanzasCopy(locale);
               aria-label={t.waSubscribeBtn}
               novalidate
             >
+              <fieldset class="fin-wa-provider-fieldset">
+                <legend>{t.waProviderLegend}</legend>
+                <div class="fin-wa-provider-options">
+                  <label class="fin-radio-line">
+                    <input
+                      id="fin-wa-provider-greenapi"
+                      type="radio"
+                      name="waProvider"
+                      value="green_api"
+                      checked
+                    />
+                    <span>{t.waProviderGreenApi}</span>
+                  </label>
+                  <label class="fin-radio-line">
+                    <input
+                      id="fin-wa-provider-callmebot"
+                      type="radio"
+                      name="waProvider"
+                      value="callmebot"
+                    />
+                    <span>{t.waProviderCallMeBot}</span>
+                  </label>
+                </div>
+              </fieldset>
+
               <div class="fin-field">
                 <label for="fin-wa-label">{t.waLabelInput}</label>
                 <input
@@ -353,6 +378,43 @@ const t = getFinanzasCopy(locale);
                     ></select>
                   </div>
                 </div>
+              </div>
+
+              <div
+                id="fin-wa-callmebot-fields"
+                class="fin-wa-callmebot-fields"
+                hidden
+              >
+                <div class="fin-wa-callmebot-grid">
+                  <div class="fin-field">
+                    <label for="fin-wa-phone">{t.waPhoneInput}</label>
+                    <input
+                      id="fin-wa-phone"
+                      name="phone"
+                      type="tel"
+                      class="fin-input fin-num"
+                      maxlength="24"
+                      placeholder={t.waPhonePlaceholder}
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="fin-field">
+                    <label for="fin-wa-apikey">{t.waApiKeyInput}</label>
+                    <input
+                      id="fin-wa-apikey"
+                      name="apiKey"
+                      type="text"
+                      class="fin-input fin-num"
+                      maxlength="64"
+                      placeholder={t.waApiKeyPlaceholder}
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                    />
+                  </div>
+                </div>
+                <small class="fin-field-hint">{t.waCallMeBotHint}</small>
               </div>
 
               <div class="fin-wa-form-actions">

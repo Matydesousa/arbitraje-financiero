@@ -653,7 +653,7 @@ export interface HotEntitiesRankingResult {
 
 /* ---------------- ALERTAS POR WHATSAPP ---------------- */
 
-export type WhatsappAlertProvider = 'green_api';
+export type WhatsappAlertProvider = 'green_api' | 'callmebot';
 
 export interface GreenApiChatItem {
   id: string;
