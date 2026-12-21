@@ -86,6 +86,7 @@ export function createWhatsappAlertsController(options: {
     'fin-wa-provider-callmebot',
   ) as HTMLInputElement | null;
   const greenGuideEl = document.getElementById('fin-wa-guide-greenapi');
+  const callmebotGuideEl = document.getElementById('fin-wa-guide-callmebot');
   const greenFieldsEl = document.getElementById('fin-wa-greenapi-fields');
   const callmebotFieldsEl = document.getElementById('fin-wa-callmebot-fields');
   const phoneInput = document.getElementById(
@@ -137,6 +138,7 @@ export function createWhatsappAlertsController(options: {
   function syncProviderUi(): void {
     const isCallMeBot = getSelectedProvider() === 'callmebot';
     if (greenGuideEl) greenGuideEl.hidden = isCallMeBot;
+    if (callmebotGuideEl) callmebotGuideEl.hidden = !isCallMeBot;
     if (greenFieldsEl) greenFieldsEl.hidden = isCallMeBot;
     if (callmebotFieldsEl) callmebotFieldsEl.hidden = !isCallMeBot;
   }

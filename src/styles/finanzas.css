@@ -2752,6 +2752,23 @@
   gap: 8px;
 }
 
+.fin-wa-guide[hidden] {
+  display: none;
+}
+
+.fin-wa-code {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #0f1b33;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 #fin-wa-green-groups-wrap[hidden] {
   display: none;
 }

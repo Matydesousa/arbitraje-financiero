@@ -161,6 +161,17 @@ export const finanzasCopy = {
       'Creá 1 instancia, escaneá el QR desde WhatsApp (Dispositivos vinculados) y copiá tu apiUrl, idInstance y apiTokenInstance.',
     waGreenStep3:
       'Pegá las credenciales abajo, tocá "Buscar grupos" (o ingresá un número/ID @g.us) y adherilo. El plan Developer permite hasta 3 chats o grupos.',
+    waCallMeBotSetupTitle:
+      'Cómo conectar CallMeBot (aviso personal con notificación)',
+    waCallMeBotStep1:
+      'Si ya usabas CallMeBot antes, buscá tu API key en el chat de WhatsApp que ya tenías con el bot (+34 644 43 38 04).',
+    waCallMeBotStep2Prefix:
+      'Si todavía no tenés API key, agendá +34 644 43 38 04 y enviale',
+    waCallMeBotStep2Suffix:
+      'por WhatsApp (si responde "Bot is full", revisá el número vigente en',
+    waCallMeBotStep2DocsLink: 'callmebot.com ↗',
+    waCallMeBotStep3:
+      'Ingresá abajo tu WhatsApp con código de país (+54 9 11...) y tu API key, y tocá "Adherir WhatsApp". Al llegar desde un número externo, sí suena la notificación en tu celular.',
     waGreenUrlInput: 'apiUrl de Green-API',
     waGreenUrlPlaceholder: 'https://api.green-api.com',
     waGreenInstanceInput: 'idInstance',
@@ -549,6 +560,17 @@ export const finanzasCopy = {
       'Create 1 instance, scan the QR from WhatsApp (Linked devices), and copy your apiUrl, idInstance, and apiTokenInstance.',
     waGreenStep3:
       'Paste those credentials below, click "Find groups" (or enter a phone / @g.us group ID) and subscribe. The Developer plan includes up to 3 chats or groups.',
+    waCallMeBotSetupTitle:
+      'How to connect CallMeBot (personal alert with notification)',
+    waCallMeBotStep1:
+      'If you already used CallMeBot before, find your API key in your previous WhatsApp chat with the bot (+34 644 43 38 04).',
+    waCallMeBotStep2Prefix:
+      'If you do not have an API key yet, save +34 644 43 38 04 and send',
+    waCallMeBotStep2Suffix:
+      'on WhatsApp (if it replies "Bot is full", check the active bot number at',
+    waCallMeBotStep2DocsLink: 'callmebot.com ↗',
+    waCallMeBotStep3:
+      'Enter your WhatsApp with country code (+54 9 11...) and API key below, then click "Subscribe WhatsApp". Because it arrives from an external bot, your phone rings normally.',
     waGreenUrlInput: 'Green-API apiUrl',
     waGreenUrlPlaceholder: 'https://api.green-api.com',
     waGreenInstanceInput: 'idInstance',

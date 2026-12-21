@@ -44,6 +44,10 @@ export const DEFAULT_WHATSAPP_ALERT_PREFERENCES: WhatsappAlertPreferences = {
   selectedExchanges: null,
   enabledPlans: [],
 };
+export const CALLMEBOT_SETUP_URL =
+  'https://www.callmebot.com/blog/free-api-whatsapp-messages/';
+export const CALLMEBOT_ACTIVATION_PHRASE =
+  'I allow callmebot to send me messages';
 export const GREEN_API_CONSOLE_URL = 'https://console.green-api.com/';
 export const GREEN_API_DEFAULT_URL = 'https://api.green-api.com';
 export const DEFAULT_FINANZAS_PAGE_URL =

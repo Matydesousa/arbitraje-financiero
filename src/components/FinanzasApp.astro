@@ -2,6 +2,8 @@
 import type { Locale } from '../lib/routes';
 import FinanceLayout from '../layouts/FinanceLayout.astro';
 import {
+  CALLMEBOT_ACTIVATION_PHRASE,
+  CALLMEBOT_SETUP_URL,
   GREEN_API_CONSOLE_URL,
   GREEN_API_DEFAULT_URL,
 } from '../lib/finanzas/alerts';
@@ -228,26 +230,6 @@ const t = getFinanzasCopy(locale);
           <div class="fin-wa-body">
             <p class="fin-wa-rule-note">{t.waAlertsRuleNote}</p>
 
-            <div id="fin-wa-guide-greenapi" class="fin-wa-guide">
-              <p class="fin-wa-guide-title">{t.waGreenSetupTitle}</p>
-              <ol class="fin-wa-steps">
-                <li>
-                  <span>{t.waGreenStep1OpenPrefix} </span>
-                  <a
-                    id="fin-wa-open-greenapi"
-                    href={GREEN_API_CONSOLE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="fin-ext-link"
-                  >
-                    {t.waGreenStep1OpenBtn}
-                  </a>
-                </li>
-                <li>{t.waGreenStep2}</li>
-                <li>{t.waGreenStep3}</li>
-              </ol>
-            </div>
-
             <form
               id="fin-wa-form"
               class="fin-wa-form"
@@ -278,6 +260,51 @@ const t = getFinanzasCopy(locale);
                   </label>
                 </div>
               </fieldset>
+
+              <div id="fin-wa-guide-greenapi" class="fin-wa-guide">
+                <p class="fin-wa-guide-title">{t.waGreenSetupTitle}</p>
+                <ol class="fin-wa-steps">
+                  <li>
+                    <span>{t.waGreenStep1OpenPrefix} </span>
+                    <a
+                      id="fin-wa-open-greenapi"
+                      href={GREEN_API_CONSOLE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="fin-ext-link"
+                    >
+                      {t.waGreenStep1OpenBtn}
+                    </a>
+                  </li>
+                  <li>{t.waGreenStep2}</li>
+                  <li>{t.waGreenStep3}</li>
+                </ol>
+              </div>
+
+              <div id="fin-wa-guide-callmebot" class="fin-wa-guide" hidden>
+                <p class="fin-wa-guide-title">{t.waCallMeBotSetupTitle}</p>
+                <ol class="fin-wa-steps">
+                  <li>{t.waCallMeBotStep1}</li>
+                  <li>
+                    <span>{t.waCallMeBotStep2Prefix} </span>
+                    <code class="fin-wa-code">
+                      {CALLMEBOT_ACTIVATION_PHRASE}
+                    </code>
+                    <span> {t.waCallMeBotStep2Suffix} </span>
+                    <a
+                      id="fin-wa-open-callmebot-docs"
+                      href={CALLMEBOT_SETUP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="fin-ext-link"
+                    >
+                      {t.waCallMeBotStep2DocsLink}
+                    </a>
+                    <span>).</span>
+                  </li>
+                  <li>{t.waCallMeBotStep3}</li>
+                </ol>
+              </div>
 
               <div class="fin-field">
                 <label for="fin-wa-label">{t.waLabelInput}</label>

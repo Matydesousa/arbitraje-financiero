@@ -2612,6 +2612,7 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
   await expect(page.locator('#fin-wa-provider-greenapi')).toBeChecked();
   await expect(page.locator('#fin-wa-provider-callmebot')).not.toBeChecked();
   await expect(page.locator('#fin-wa-guide-greenapi')).toBeVisible();
+  await expect(page.locator('#fin-wa-guide-callmebot')).toBeHidden();
   await expect(page.locator('#fin-wa-greenapi-fields')).toBeVisible();
   await expect(page.locator('#fin-wa-callmebot-fields')).toBeHidden();
   await expect(page.locator('#fin-wa-open-greenapi')).toHaveAttribute(
@@ -2735,6 +2736,15 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
 
   // También se puede adherir un aviso personal por CallMeBot (API key existente) en paralelo
   await page.locator('#fin-wa-provider-callmebot').check();
+  await expect(page.locator('#fin-wa-guide-greenapi')).toBeHidden();
+  await expect(page.locator('#fin-wa-guide-callmebot')).toBeVisible();
+  await expect(page.locator('#fin-wa-guide-callmebot')).toContainText(
+    'I allow callmebot to send me messages',
+  );
+  await expect(page.locator('#fin-wa-open-callmebot-docs')).toHaveAttribute(
+    'href',
+    'https://www.callmebot.com/blog/free-api-whatsapp-messages/',
+  );
   await expect(page.locator('#fin-wa-callmebot-fields')).toBeVisible();
   await expect(page.locator('#fin-wa-greenapi-fields')).toBeHidden();
   await page.locator('#fin-wa-label').fill('Personal Matías');
@@ -2746,7 +2756,7 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
     'CallMeBot',
   );
 
-  // Responsive sin desbordamiento en 320px/390px/768px/1440px
+  // Responsive sin desbordamiento en 320px/390px/768px/1440px (con guía CallMeBot visible)
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
@@ -2754,6 +2764,11 @@ test('alertas por WhatsApp: guía Green-API, grupos, reglas personalizables, edi
       `overflow alertas WhatsApp en ${width}px`,
     ).toBeLessThanOrEqual(width);
   }
+
+  // Volver a Green-API restaura su guía y oculta la de CallMeBot
+  await page.locator('#fin-wa-provider-greenapi').check();
+  await expect(page.locator('#fin-wa-guide-greenapi')).toBeVisible();
+  await expect(page.locator('#fin-wa-guide-callmebot')).toBeHidden();
 
   // Eliminar ambos
   await page
