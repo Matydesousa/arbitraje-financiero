@@ -212,15 +212,27 @@ export function initializeFinanceDashboard(): void {
   const calcForm = document.getElementById(
     'fin-quick-calc-form',
   ) as HTMLFormElement | null;
+  const calcModeButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-calc-mode]'),
+  );
   const calcCapitalInput = document.getElementById(
     'fin-calc-capital',
   ) as HTMLInputElement | null;
   const calcUsdArsInput = document.getElementById(
     'fin-calc-usd-ars',
   ) as HTMLInputElement | null;
+  const calcStableUsdLabel = document.getElementById(
+    'fin-calc-stable-usd-label',
+  );
+  const calcStableUsdPrefix = document.getElementById(
+    'fin-calc-stable-usd-prefix',
+  );
   const calcStableUsdInput = document.getElementById(
     'fin-calc-stable-usd',
   ) as HTMLInputElement | null;
+  const calcStableArsLabel = document.getElementById(
+    'fin-calc-stable-ars-label',
+  );
   const calcStableArsInput = document.getElementById(
     'fin-calc-stable-ars',
   ) as HTMLInputElement | null;
@@ -278,6 +290,7 @@ export function initializeFinanceDashboard(): void {
   const selectedDirectNetworkByOppId = new Map<string, string>();
   let activeSection: FinanzasSection = 'mercado';
   let isLoading = false;
+  let calcMode: 'stable_usd' | 'usd_to_usds' = 'stable_usd';
   let nextRefreshAtMs = Date.now() + AUTO_REFRESH_SECONDS * 1000;
   let lastFetchCompletedAt = 0;
   let capitalDebounceTimer: number | null = null;
@@ -2901,7 +2914,10 @@ export function initializeFinanceDashboard(): void {
     }
 
     const usdAcquired = capitalArs / usdArs;
-    const stableGross = usdAcquired / stableUsd;
+    const stableGross =
+      calcMode === 'usd_to_usds'
+        ? usdAcquired * stableUsd
+        : usdAcquired / stableUsd;
     const stableNet = Math.max(0, stableGross - fee);
     const grossFinalArs = stableNet * stableArs;
     const sellFeeArs = grossFinalArs * (sellFeePct / 100);
@@ -2953,18 +2969,36 @@ export function initializeFinanceDashboard(): void {
 
     const kpiStable = el('div', 'fin-kpi');
     kpiStable.append(
-      el('span', 'fin-kpi-label', copy.quickCalcStableNetLabel),
+      el(
+        'span',
+        'fin-kpi-label',
+        calcMode === 'usd_to_usds'
+          ? copy.quickCalcUsdsNetLabel
+          : copy.quickCalcStableNetLabel,
+      ),
       el(
         'strong',
         'fin-kpi-value',
         formatUsd(stableNet, 2).replace('US$ ', ''),
       ),
-      el('span', 'fin-kpi-sub', `USD: ${formatUsd(usdAcquired, 2)}`),
+      el(
+        'span',
+        'fin-kpi-sub',
+        calcMode === 'usd_to_usds'
+          ? `USD: ${formatUsd(usdAcquired, 2)} · 1 USDs = ${formatUsd(1 / stableUsd, 4)}`
+          : `USD: ${formatUsd(usdAcquired, 2)}`,
+      ),
     );
 
     const kpiBreakeven = el('div', 'fin-kpi');
     kpiBreakeven.append(
-      el('span', 'fin-kpi-label', copy.quickCalcBreakevenLabel),
+      el(
+        'span',
+        'fin-kpi-label',
+        calcMode === 'usd_to_usds'
+          ? copy.quickCalcBreakevenUsdsLabel
+          : copy.quickCalcBreakevenLabel,
+      ),
       el(
         'strong',
         'fin-kpi-value',
@@ -3267,6 +3301,59 @@ export function initializeFinanceDashboard(): void {
       }
     });
   });
+
+  function setCalcMode(mode: 'stable_usd' | 'usd_to_usds') {
+    calcMode = mode;
+    for (const button of calcModeButtons) {
+      button.setAttribute(
+        'aria-pressed',
+        button.dataset.calcMode === mode ? 'true' : 'false',
+      );
+    }
+    if (mode === 'usd_to_usds') {
+      if (calcStableUsdLabel) {
+        calcStableUsdLabel.textContent = copy.quickCalcUsdToUsdsLabel;
+      }
+      if (calcStableUsdPrefix) {
+        calcStableUsdPrefix.textContent = 'USDs';
+      }
+      if (calcStableUsdInput) {
+        calcStableUsdInput.placeholder = '0,9456';
+      }
+      if (calcStableArsLabel) {
+        calcStableArsLabel.textContent = copy.quickCalcUsdsArsLabel;
+      }
+      if (calcStableArsInput) {
+        calcStableArsInput.placeholder = '1750,68';
+      }
+    } else {
+      if (calcStableUsdLabel) {
+        calcStableUsdLabel.textContent = copy.quickCalcStableUsdLabel;
+      }
+      if (calcStableUsdPrefix) {
+        calcStableUsdPrefix.textContent = 'US$';
+      }
+      if (calcStableUsdInput) {
+        calcStableUsdInput.placeholder = '1,062';
+      }
+      if (calcStableArsLabel) {
+        calcStableArsLabel.textContent = copy.quickCalcStableArsLabel;
+      }
+      if (calcStableArsInput) {
+        calcStableArsInput.placeholder = '1747,10';
+      }
+    }
+    renderQuickCalc(false);
+  }
+
+  for (const button of calcModeButtons) {
+    button.addEventListener('click', () => {
+      const mode = button.dataset.calcMode;
+      if (mode === 'stable_usd' || mode === 'usd_to_usds') {
+        setCalcMode(mode);
+      }
+    });
+  }
 
   for (const input of [
     calcCapitalInput,

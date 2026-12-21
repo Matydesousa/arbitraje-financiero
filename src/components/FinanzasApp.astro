@@ -721,6 +721,31 @@ const t = getFinanzasCopy(locale);
             </button>
           </div>
 
+          <div
+            class="fin-calc-modes"
+            role="group"
+            aria-label={t.quickCalcModeAria}
+          >
+            <button
+              id="fin-calc-mode-stable-usd"
+              type="button"
+              class="fin-calc-mode-btn"
+              data-calc-mode="stable_usd"
+              aria-pressed="true"
+            >
+              {t.quickCalcModeStableUsd}
+            </button>
+            <button
+              id="fin-calc-mode-usd-to-usds"
+              type="button"
+              class="fin-calc-mode-btn"
+              data-calc-mode="usd_to_usds"
+              aria-pressed="false"
+            >
+              {t.quickCalcModeUsdToUsds}
+            </button>
+          </div>
+
           <div class="fin-calc-grid">
             <div class="fin-field fin-calc-field">
               <label for="fin-calc-capital">{t.quickCalcCapitalLabel}</label>
@@ -758,11 +783,15 @@ const t = getFinanzasCopy(locale);
             </div>
 
             <div class="fin-field fin-calc-field">
-              <label for="fin-calc-stable-usd">
+              <label id="fin-calc-stable-usd-label" for="fin-calc-stable-usd">
                 {t.quickCalcStableUsdLabel}
               </label>
               <div class="fin-input-wrap">
-                <span class="fin-input-prefix" aria-hidden="true">
+                <span
+                  id="fin-calc-stable-usd-prefix"
+                  class="fin-input-prefix"
+                  aria-hidden="true"
+                >
                   US$
                 </span>
                 <input
@@ -777,7 +806,7 @@ const t = getFinanzasCopy(locale);
             </div>
 
             <div class="fin-field fin-calc-field">
-              <label for="fin-calc-stable-ars">
+              <label id="fin-calc-stable-ars-label" for="fin-calc-stable-ars">
                 {t.quickCalcStableArsLabel}
               </label>
               <div class="fin-input-wrap">

@@ -1225,6 +1225,47 @@
   display: none;
 }
 
+.fin-calc-modes {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fin-calc-mode-btn {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #091222;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.fin-calc-mode-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.fin-calc-mode-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, #091222);
+  color: var(--text);
+}
+
+.fin-calc-mode-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .fin-calc-grid {
   margin-top: 14px;
   display: grid;

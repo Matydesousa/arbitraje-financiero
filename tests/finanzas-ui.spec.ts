@@ -2363,6 +2363,39 @@ test('simulador manual rápido al final de Mercado: capital independiente y bot�
   await expect(result).toContainText('3.015.522,36');
   await expect(result).toContainText('Com. venta: $ 15.153,38');
 
+  // Cambiar al modo directo "1 USD → USDs · ARQ" (0,9456)
+  // 1_000_000 / 1640 = 609.7561 USD * 0.9456 = 576.5854 USDs * 1750.68 = 1_009_416.47 -> +$ 9.416,47 (+0,94 %)
+  await page.locator('#fin-calc-mode-usd-to-usds').click();
+  await expect(page.locator('#fin-calc-mode-usd-to-usds')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('#fin-calc-mode-stable-usd')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.locator('#fin-calc-stable-usd-label')).toHaveText(
+    'Conversión 1 USD → USDs',
+  );
+  await expect(page.locator('#fin-calc-stable-ars-label')).toHaveText(
+    'USDs / ARS',
+  );
+
+  await page.locator('#fin-calc-capital').fill('1.000.000');
+  await page.locator('#fin-calc-usd-ars').fill('1640');
+  await page.locator('#fin-calc-stable-usd').fill('0,9456');
+  await page.locator('#fin-calc-stable-ars').fill('1750,68');
+  await page.locator('#fin-calc-sell-fee-pct').fill('');
+  await page.locator('#fin-calc-fee').fill('');
+
+  await expect(result).toContainText('+$ 9.416,47');
+  await expect(result).toContainText('Rentabilidad: +0,94 %');
+  await expect(result).toContainText('1.009.416,47');
+  await expect(result).toContainText('576,59');
+  await expect(result).toContainText('1 USDs = US$ 1,0575');
+  await expect(result).toContainText('Equilibrio USDs / ARS');
+  await expect(result).toContainText('$ 1.734,35');
+
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
