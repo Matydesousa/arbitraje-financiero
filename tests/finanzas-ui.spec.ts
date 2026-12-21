@@ -3388,19 +3388,22 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
   const tabClassic = page.locator('#fin-circuit-tab-classic');
   const tabDirect = page.locator('#fin-circuit-tab-direct');
   const tabBridge4 = page.locator('#fin-circuit-tab-bridge4');
+  const tabDirectSwap = page.locator('#fin-circuit-tab-direct-swap');
   const tabAll = page.locator('#fin-circuit-tab-all');
   const bestContainer = page.locator('#fin-best-container');
   const oppsBody = page.locator('#fin-opps-container tbody');
 
-  // 1. Por defecto: Todas (primera pestaña) con los nombres claros de la Opción A
+  // 1. Por defecto: Todas (primera pestaña) con los 5 nombres claros sin "(24/7)"
   await expect(tabAll).toHaveAttribute('aria-selected', 'true');
   await expect(tabAll).toContainText('Todas');
   await expect(tabClassic).toContainText('Oficial → Cripto');
-  await expect(tabDirect).toContainText('Solo Cripto (24/7)');
+  await expect(tabDirect).toContainText('Solo Cripto');
+  await expect(tabDirect).not.toContainText('(24/7)');
   await expect(tabBridge4).toContainText('Oficial + Swap');
+  await expect(tabDirectSwap).toContainText('Solo Cripto + Swap');
   await expect(oppsBody.locator('.fin-circuit-badge').first()).toBeVisible();
 
-  // 2. Teclado ArrowRight desde Todas -> Oficial → Cripto -> Solo Cripto (24/7)
+  // 2. Teclado ArrowRight desde Todas -> Oficial → Cripto -> Solo Cripto
   await tabAll.focus();
   await page.keyboard.press('ArrowRight');
   await expect(tabClassic).toHaveAttribute('aria-selected', 'true');
@@ -3412,7 +3415,7 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
   await expect(tabDirect).toBeFocused();
   await expect(bestContainer.locator('.fin-route--2')).toBeVisible();
 
-  // Cambiar red en Solo Cripto (24/7) (sin P2P -> Fiwind -> SatoshiTango TON/POLYGON)
+  // Cambiar red en Solo Cripto (sin P2P -> Fiwind -> SatoshiTango TON/POLYGON)
   await page
     .getByRole('checkbox', { name: 'Incluir P2P', exact: true })
     .uncheck();
@@ -3435,13 +3438,22 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
   await expect(bestContainer).toContainText('Swap');
   await expect(bestContainer).toContainText('fee');
 
-  // 4. Todas mezcla badges con los mismos nombres y "Ver vuelta" actualiza el panel superior
+  // 4. Solo Cripto + Swap muestra circuito de 3 pasos con swap y comisión
+  await tabDirectSwap.click();
+  await expect(tabDirectSwap).toHaveAttribute('aria-selected', 'true');
+  await expect(bestContainer.locator('.fin-route')).toBeVisible();
+  await expect(bestContainer).toContainText('Swap');
+  await expect(bestContainer).toContainText('fee');
+
+  // 5. Todas mezcla badges con los mismos nombres y "Ver vuelta" actualiza el panel superior
   await tabAll.click();
   await expect(tabAll).toHaveAttribute('aria-selected', 'true');
   await expect(oppsBody.locator('.fin-circuit-badge').first()).toBeVisible();
   await expect(oppsBody).toContainText('Oficial → Cripto');
-  await expect(oppsBody).toContainText('Solo Cripto (24/7)');
+  await expect(oppsBody).toContainText('Solo Cripto');
+  await expect(oppsBody).not.toContainText('(24/7)');
   await expect(oppsBody).toContainText('Oficial + Swap');
+  await expect(oppsBody).toContainText('Solo Cripto + Swap');
   const secondRowBtn = oppsBody
     .locator('tr')
     .nth(1)
@@ -3453,10 +3465,16 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
     await expect(page.locator('#fin-back-to-best-btn')).toBeHidden();
   }
 
-  // 5. Sin desbordamiento horizontal en 320px/390px/768px/1440px en las 4 pestañas
+  // 6. Sin desbordamiento horizontal en 320px/390px/768px/1440px en las 5 pestañas
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const tab of [tabClassic, tabDirect, tabBridge4, tabAll]) {
+    for (const tab of [
+      tabAll,
+      tabClassic,
+      tabDirect,
+      tabBridge4,
+      tabDirectSwap,
+    ]) {
       await tab.click();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),

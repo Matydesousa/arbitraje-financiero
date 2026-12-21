@@ -15,6 +15,7 @@ import {
   buildUnifiedArbitrageRanking,
   computeBridge4StepOpportunities,
   computeDirectCryptoOpportunities,
+  computeDirectCryptoSwapOpportunities,
 } from '../src/lib/finanzas/multi-circuit';
 import {
   mergeUsdtFeesSources,
@@ -5056,7 +5057,44 @@ test('multi-circuito: parseo USDCUSDT, Directas 24/7, Puente 4 pasos (at_buy/at_
   );
   expect(new Set(keys).size).toBe(keys.length);
 
-  // 4. Ranking unificado ordena los 3 circuitos juntos por isOperable y profitPct desc
+  // 4. Solo Cripto + Swap (sin banco, ARS -> USDT/USDC -> Swap -> ARS)
+  const directSwaps = computeDirectCryptoSwapOpportunities({
+    usdtArs,
+    usdtFees: fees,
+    usdcArs,
+    usdcFees: fees,
+    stablecoinSwap: {
+      ask: 1.0005,
+      bid: 0.9998,
+      source: 'binance_spot',
+      updatedAt: '2026-12-21T11:00:00.000Z',
+    },
+    options: { capitalArs: 1_000_000, includeP2p: false },
+  });
+  expect(directSwaps.length).toBeGreaterThan(0);
+  expect(directSwaps.some((s) => s.isP2pRoute)).toBe(false);
+  expect(
+    directSwaps.some(
+      (s) => s.buyQuote.slug === 'binance' || s.sellQuote.slug === 'binance',
+    ),
+  ).toBe(false);
+  const fiwindToArqSwap = directSwaps.find(
+    (s) =>
+      s.buyQuote.slug === 'fiwind' &&
+      s.fromCoin === 'USDT' &&
+      s.toCoin === 'USDC' &&
+      s.sellQuote.slug === 'arq',
+  )!;
+  expect(fiwindToArqSwap).toBeDefined();
+  expect(fiwindToArqSwap.isOperable).toBe(true);
+  expect(fiwindToArqSwap.swapFeeArs).toBeGreaterThan(0);
+  const dsKeys = directSwaps.map(
+    (s) =>
+      `${s.buyQuote.slug}__${s.fromCoin}__${s.toCoin}__${s.sellQuote.slug}`,
+  );
+  expect(new Set(dsKeys).size).toBe(dsKeys.length);
+
+  // 5. Ranking unificado ordena los 4 circuitos juntos por isOperable y profitPct desc
   const classic = computeArbitrageOpportunities({
     officialUsd: [bankOpen],
     usdtUsd,
@@ -5071,10 +5109,12 @@ test('multi-circuito: parseo USDCUSDT, Directas 24/7, Puente 4 pasos (at_buy/at_
     classic,
     direct: directNoP2p,
     bridge: bridges,
+    directSwap: directSwaps,
   });
   expect(unified.some((u) => u.circuitType === 'classic')).toBe(true);
   expect(unified.some((u) => u.circuitType === 'direct_crypto')).toBe(true);
   expect(unified.some((u) => u.circuitType === 'bridge_4step')).toBe(true);
+  expect(unified.some((u) => u.circuitType === 'direct_swap')).toBe(true);
   for (let i = 1; i < unified.length; i++) {
     if (unified[i - 1].opp.isOperable === unified[i].opp.isOperable) {
       expect(unified[i - 1].opp.profitPct).toBeGreaterThanOrEqual(

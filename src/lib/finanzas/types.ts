@@ -199,7 +199,7 @@ export interface ArbitrageFilterOptions {
 }
 
 export type ArbitrageCircuitMode =
-  'classic' | 'direct_crypto' | 'bridge_4step' | 'all';
+  'classic' | 'direct_crypto' | 'bridge_4step' | 'direct_swap' | 'all';
 
 export interface StablecoinSwapQuote {
   ask: number; // USDT paid to buy 1 USDC
@@ -289,10 +289,52 @@ export interface Bridge4StepOpportunity {
   warnings: string[];
 }
 
+export interface DirectCryptoSwapOpportunity {
+  id: string;
+  circuitType: 'direct_swap';
+  fromCoin: StablecoinSymbol;
+  toCoin: StablecoinSymbol;
+  buyQuote: CryptoQuote;
+  sellQuote: CryptoQuote;
+  swapVenueSlug: string;
+  swapVenueName: string;
+  swapVenueUrl: string | null;
+  swapMode: 'at_buy' | 'at_sell' | 'via_binance';
+  swapRate: number;
+  swapFeeRate: number;
+  swapFeeArs: number;
+  capitalArs: number;
+  fromCoinGross: number;
+  leg1TransferType: CryptoTransferType;
+  leg1Network: string | null;
+  leg1FeeCoins: number;
+  leg1RequiresMemo: boolean;
+  leg1Verified: boolean;
+  amountIntoSwap: number;
+  toCoinAfterSwap: number;
+  leg2TransferType: CryptoTransferType;
+  leg2Network: string | null;
+  leg2FeeCoins: number;
+  leg2RequiresMemo: boolean;
+  leg2Verified: boolean;
+  toCoinNet: number;
+  finalArs: number;
+  networkCostsArs: number;
+  additionalCostsArs: number; // networkCostsArs + swapFeeArs
+  netProfitArs: number;
+  profitPct: number;
+  hasStaleData: boolean;
+  isUserPlanEligible: boolean;
+  isP2pRoute: boolean;
+  isOperable: boolean;
+  warnings: string[];
+}
+
 export type UnifiedArbitrageItem =
   | { circuitType: 'classic'; opp: ArbitrageOpportunity }
   | { circuitType: 'direct_crypto'; opp: DirectCryptoOpportunity }
-  | { circuitType: 'bridge_4step'; opp: Bridge4StepOpportunity };
+  | { circuitType: 'bridge_4step'; opp: Bridge4StepOpportunity }
+  | { circuitType: 'direct_swap'; opp: DirectCryptoSwapOpportunity };
 
 export interface MarketSnapshot {
   fetchedAt: string;

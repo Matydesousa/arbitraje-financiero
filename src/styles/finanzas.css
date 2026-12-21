@@ -668,6 +668,12 @@
   color: var(--accent);
 }
 
+.fin-circuit-badge[data-circuit='direct_swap'] {
+  border-color: #c084fc55;
+  background: #c084fc1a;
+  color: #e9d5ff;
+}
+
 .fin-route {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);

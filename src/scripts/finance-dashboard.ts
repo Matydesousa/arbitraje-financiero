@@ -11,6 +11,7 @@ import {
   buildUnifiedArbitrageRanking,
   computeBridge4StepOpportunities,
   computeDirectCryptoOpportunities,
+  computeDirectCryptoSwapOpportunities,
 } from '../lib/finanzas/multi-circuit';
 import { getNetworkDisplayLabel } from '../lib/finanzas/networks';
 import { discoverSubscriptionPlans } from '../lib/finanzas/official-usd-rules';
@@ -35,6 +36,7 @@ import type {
   CryptoQuote,
   CryptoTransferType,
   DirectCryptoOpportunity,
+  DirectCryptoSwapOpportunity,
   MarketSnapshot,
   MarketStatus,
   NetworkTransferOption,
@@ -268,6 +270,8 @@ export function initializeFinanceDashboard(): void {
   let directOpportunities: DirectCryptoOpportunity[] = [];
   let allBridgeOpportunities: Bridge4StepOpportunity[] = [];
   let bridgeOpportunities: Bridge4StepOpportunity[] = [];
+  let allDirectSwapOpportunities: DirectCryptoSwapOpportunity[] = [];
+  let directSwapOpportunities: DirectCryptoSwapOpportunity[] = [];
   let unifiedOpportunities: UnifiedArbitrageItem[] = [];
   let selectedOpportunityId: string | null = null;
   const selectedNetworkByOppId = new Map<string, string>();
@@ -1600,11 +1604,184 @@ export function initializeFinanceDashboard(): void {
     }
   }
 
+  function renderDirectSwapRouteDetailCard(
+    container: HTMLElement,
+    opp: DirectCryptoSwapOpportunity,
+  ) {
+    container.replaceChildren();
+    const kpis = el('div', 'fin-kpis');
+
+    const kpiProfit = el('div', 'fin-kpi');
+    kpiProfit.dataset.tone =
+      opp.netProfitArs > 0
+        ? 'positive'
+        : opp.netProfitArs < 0
+          ? 'negative'
+          : 'neutral';
+    kpiProfit.append(
+      el('span', 'fin-kpi-label', isEn ? 'Net profit' : 'Ganancia neta'),
+      el('strong', 'fin-kpi-value', formatSignedArs(opp.netProfitArs)),
+      el(
+        'span',
+        'fin-kpi-sub',
+        `${isEn ? 'Return' : 'Rentabilidad'}: ${formatPct(opp.profitPct)}`,
+      ),
+    );
+
+    const kpiFinal = el('div', 'fin-kpi');
+    kpiFinal.append(
+      el('span', 'fin-kpi-label', isEn ? 'Final capital' : 'Capital final'),
+      el('strong', 'fin-kpi-value', formatArs(opp.finalArs)),
+      el(
+        'span',
+        'fin-kpi-sub',
+        `${isEn ? 'Initial' : 'Inicial'}: ${formatArs(opp.capitalArs)}`,
+      ),
+    );
+
+    const kpiVolume = el('div', 'fin-kpi');
+    kpiVolume.append(
+      el(
+        'span',
+        'fin-kpi-label',
+        isEn ? `Net ${opp.toCoin}` : `${opp.toCoin} netos`,
+      ),
+      el(
+        'strong',
+        'fin-kpi-value',
+        formatStablecoin(opp.toCoinNet, opp.toCoin, 2),
+      ),
+      el(
+        'span',
+        'fin-kpi-sub',
+        `${isEn ? 'Gross' : 'Bruto'}: ${formatStablecoin(opp.fromCoinGross, opp.fromCoin, 2)}`,
+      ),
+    );
+
+    const kpiCosts = el('div', 'fin-kpi');
+    kpiCosts.append(
+      el('span', 'fin-kpi-label', copy.swapCostLabel),
+      el('strong', 'fin-kpi-value', formatArs(opp.additionalCostsArs)),
+      el(
+        'span',
+        'fin-kpi-sub',
+        `${isEn ? 'Swap fee' : 'Swap'} ${formatPct(opp.swapFeeRate * 100, false)} (${formatArs(opp.swapFeeArs)})`,
+      ),
+    );
+    kpis.append(kpiProfit, kpiFinal, kpiVolume, kpiCosts);
+
+    const route = el('div', 'fin-route');
+
+    const step1 = el('article', 'fin-step');
+    const step1Title = el('div', 'fin-step-title');
+    step1Title.append(createPlatformLink(opp.buyQuote.name, opp.buyQuote.url));
+    if (opp.buyQuote.arsWithdrawMethod === 'p2p') {
+      step1Title.appendChild(createBadge('P2P', 'warning'));
+    }
+    step1.append(
+      el('span', 'fin-step-eyebrow', `1 · ARS → ${opp.fromCoin}`),
+      step1Title,
+      el(
+        'span',
+        'fin-step-detail',
+        `${formatArs(opp.buyQuote.totalAsk)} / ${opp.fromCoin}`,
+      ),
+      el(
+        'span',
+        'fin-step-output',
+        formatStablecoin(opp.fromCoinGross, opp.fromCoin, 2),
+      ),
+    );
+
+    const conn1 = el('div', 'fin-connector');
+    conn1.append(
+      el('span', 'fin-connector-arrow', '→'),
+      el(
+        'span',
+        undefined,
+        formatTransferLegShort(
+          opp.leg1TransferType,
+          opp.leg1Network,
+          opp.leg1FeeCoins,
+          opp.fromCoin,
+        ),
+      ),
+    );
+
+    const step2 = el('article', 'fin-step');
+    const step2Title = el('div', 'fin-step-title');
+    step2Title.append(createPlatformLink(opp.swapVenueName, opp.swapVenueUrl));
+    step2.append(
+      el(
+        'span',
+        'fin-step-eyebrow',
+        `2 · ${copy.swapStepLabel} ${opp.fromCoin} → ${opp.toCoin}`,
+      ),
+      step2Title,
+      el(
+        'span',
+        'fin-step-detail',
+        `${opp.swapRate.toFixed(4)} · ${formatPct(opp.swapFeeRate * 100, false)} fee`,
+      ),
+      el(
+        'span',
+        'fin-step-output',
+        formatStablecoin(opp.toCoinAfterSwap, opp.toCoin, 2),
+      ),
+    );
+
+    const conn2 = el('div', 'fin-connector');
+    conn2.append(
+      el('span', 'fin-connector-arrow', '→'),
+      el(
+        'span',
+        undefined,
+        formatTransferLegShort(
+          opp.leg2TransferType,
+          opp.leg2Network,
+          opp.leg2FeeCoins,
+          opp.toCoin,
+        ),
+      ),
+    );
+
+    const step3 = el('article', 'fin-step');
+    const step3Title = el('div', 'fin-step-title');
+    step3Title.append(
+      createPlatformLink(opp.sellQuote.name, opp.sellQuote.url),
+    );
+    if (opp.sellQuote.arsWithdrawMethod === 'p2p') {
+      step3Title.appendChild(createBadge('P2P', 'warning'));
+    }
+    step3.append(
+      el('span', 'fin-step-eyebrow', `3 · ${opp.toCoin} → ARS`),
+      step3Title,
+      el(
+        'span',
+        'fin-step-detail',
+        `${formatArs(opp.sellQuote.totalBid)} / ${opp.toCoin}`,
+      ),
+      el('span', 'fin-step-output', formatArs(opp.finalArs)),
+    );
+
+    route.append(step1, conn1, step2, conn2, step3);
+    container.append(kpis, route);
+
+    if (opp.warnings.length > 0) {
+      const warningsRow = el('div', 'fin-warnings-row');
+      for (const warn of opp.warnings) {
+        warningsRow.appendChild(createBadge(warn, 'warning'));
+      }
+      container.appendChild(warningsRow);
+    }
+  }
+
   function updateCircuitTabPills() {
     const bestByMode: Record<ArbitrageCircuitMode, number | null> = {
       classic: opportunities[0]?.profitPct ?? null,
       direct_crypto: directOpportunities[0]?.profitPct ?? null,
       bridge_4step: bridgeOpportunities[0]?.profitPct ?? null,
+      direct_swap: directSwapOpportunities[0]?.profitPct ?? null,
       all: unifiedOpportunities[0]?.opp.profitPct ?? null,
     };
     for (const [mode, pill] of circuitPills.entries()) {
@@ -1723,6 +1900,20 @@ export function initializeFinanceDashboard(): void {
           null;
         return opp ? { circuitType: 'bridge_4step', opp } : null;
       }
+      if (activeCircuit === 'direct_swap') {
+        const opp =
+          (selectedOpportunityId
+            ? (directSwapOpportunities.find(
+                (o) => o.id === selectedOpportunityId,
+              ) ??
+              allDirectSwapOpportunities.find(
+                (o) => o.id === selectedOpportunityId,
+              ))
+            : null) ??
+          directSwapOpportunities[0] ??
+          null;
+        return opp ? { circuitType: 'direct_swap', opp } : null;
+      }
       if (selectedOpportunityId) {
         const inUnified = unifiedOpportunities.find(
           (item) => item.opp.id === selectedOpportunityId,
@@ -1740,6 +1931,10 @@ export function initializeFinanceDashboard(): void {
           (o) => o.id === selectedOpportunityId,
         );
         if (bridgeFb) return { circuitType: 'bridge_4step', opp: bridgeFb };
+        const dswapFb = allDirectSwapOpportunities.find(
+          (o) => o.id === selectedOpportunityId,
+        );
+        if (dswapFb) return { circuitType: 'direct_swap', opp: dswapFb };
       }
       return unifiedOpportunities[0] ?? null;
     };
@@ -1751,9 +1946,11 @@ export function initializeFinanceDashboard(): void {
           ? copy.circuitEmptyDirect
           : activeCircuit === 'bridge_4step'
             ? copy.circuitEmptyBridge4
-            : isEn
-              ? 'No opportunities available for the selected filters.'
-              : 'No se encontraron oportunidades disponibles para la combinación seleccionada.',
+            : activeCircuit === 'direct_swap'
+              ? copy.circuitEmptyDirectSwap
+              : isEn
+                ? 'No opportunities available for the selected filters.'
+                : 'No se encontraron oportunidades disponibles para la combinación seleccionada.',
       );
       return;
     }
@@ -1765,7 +1962,9 @@ export function initializeFinanceDashboard(): void {
           ? directOpportunities[0]?.id
           : activeCircuit === 'bridge_4step'
             ? bridgeOpportunities[0]?.id
-            : unifiedOpportunities[0]?.opp.id;
+            : activeCircuit === 'direct_swap'
+              ? directSwapOpportunities[0]?.id
+              : unifiedOpportunities[0]?.opp.id;
     const isTopBest = Boolean(topId && activeItem.opp.id === topId);
 
     if (bestTitleEl) {
@@ -1780,9 +1979,11 @@ export function initializeFinanceDashboard(): void {
           ? copy.circuitDirectSub
           : activeCircuit === 'bridge_4step'
             ? copy.circuitBridge4Sub
-            : activeCircuit === 'all'
-              ? copy.circuitAllSub
-              : copy.bestSubTop;
+            : activeCircuit === 'direct_swap'
+              ? copy.circuitDirectSwapSub
+              : activeCircuit === 'all'
+                ? copy.circuitAllSub
+                : copy.bestSubTop;
     }
     if (backToBestBtn) {
       backToBestBtn.hidden = isTopBest || !topId;
@@ -1800,6 +2001,8 @@ export function initializeFinanceDashboard(): void {
         selectedDirectNetworkByOppId.set(activeItem.opp.id, netId);
         recomputeAndRender();
       });
+    } else if (activeItem.circuitType === 'direct_swap') {
+      renderDirectSwapRouteDetailCard(bestContainer!, activeItem.opp);
     } else {
       renderBridge4RouteDetailCard(bestContainer!, activeItem.opp);
     }
@@ -1820,7 +2023,12 @@ export function initializeFinanceDashboard(): void {
                 circuitType: 'bridge_4step',
                 opp,
               }))
-            : unifiedOpportunities;
+            : activeCircuit === 'direct_swap'
+              ? directSwapOpportunities.map((opp) => ({
+                  circuitType: 'direct_swap',
+                  opp,
+                }))
+              : unifiedOpportunities;
 
     if (oppsCountEl) {
       oppsCountEl.textContent = `${listItems.length} ${
@@ -1847,9 +2055,11 @@ export function initializeFinanceDashboard(): void {
             ? copy.circuitEmptyDirect
             : activeCircuit === 'bridge_4step'
               ? copy.circuitEmptyBridge4
-              : isEn
-                ? 'No combinations match the current filters.'
-                : 'No hay combinaciones que cumplan con los filtros actuales.',
+              : activeCircuit === 'direct_swap'
+                ? copy.circuitEmptyDirectSwap
+                : isEn
+                  ? 'No combinations match the current filters.'
+                  : 'No hay combinaciones que cumplan con los filtros actuales.',
         ),
       );
       oppsContainer!.appendChild(empty);
@@ -1873,16 +2083,22 @@ export function initializeFinanceDashboard(): void {
           ? isEn
             ? 'Loop (ARS → USD → Swap → ARS)'
             : 'Vuelta (ARS → USD → Swap → ARS)'
-          : activeCircuit === 'all'
+          : activeCircuit === 'direct_swap'
             ? isEn
-              ? 'Circuit / Loop'
-              : 'Circuito / Vuelta'
-            : isEn
-              ? 'Loop (ARS → USD → Coin → ARS)'
-              : 'Vuelta (ARS → USD → Moneda → ARS)';
+              ? 'Loop (ARS → Coin → Swap → ARS)'
+              : 'Vuelta (ARS → Moneda → Swap → ARS)'
+            : activeCircuit === 'all'
+              ? isEn
+                ? 'Circuit / Loop'
+                : 'Circuito / Vuelta'
+              : isEn
+                ? 'Loop (ARS → USD → Coin → ARS)'
+                : 'Vuelta (ARS → USD → Moneda → ARS)';
 
     const costColLabel =
-      activeCircuit === 'bridge_4step' || activeCircuit === 'all'
+      activeCircuit === 'bridge_4step' ||
+      activeCircuit === 'direct_swap' ||
+      activeCircuit === 'all'
         ? copy.swapCostLabel
         : isEn
           ? 'Network fee'
@@ -1935,7 +2151,9 @@ export function initializeFinanceDashboard(): void {
             ? copy.circuitBadgeDirect
             : item.circuitType === 'bridge_4step'
               ? copy.circuitBadgeBridge4
-              : copy.circuitBadgeClassic;
+              : item.circuitType === 'direct_swap'
+                ? copy.circuitBadgeDirectSwap
+                : copy.circuitBadgeClassic;
         const cBadge = el('span', 'fin-circuit-badge', typeLabel);
         cBadge.dataset.circuit = item.circuitType;
         main.appendChild(cBadge);
@@ -1988,6 +2206,48 @@ export function initializeFinanceDashboard(): void {
         if (opp.cryptoTransferType === 'onchain') {
           costSubText = `${formatStablecoin(opp.totalTransferFeeUsdt, opp.stablecoin, 2)} · ${formatPct(opp.transferFeePctOfCapital, false)}`;
         }
+      } else if (item.circuitType === 'direct_swap') {
+        const opp = item.opp;
+        const coinTag = el(
+          'span',
+          'fin-coin-badge',
+          `${opp.fromCoin}→${opp.toCoin}`,
+        );
+        coinTag.dataset.coin = opp.toCoin;
+        if (opp.swapMode === 'via_binance') {
+          main.append(
+            coinTag,
+            createPlatformLink(opp.buyQuote.name, opp.buyQuote.url),
+            document.createTextNode(' → '),
+            createPlatformLink(opp.swapVenueName, opp.swapVenueUrl),
+            document.createTextNode(' → '),
+            createPlatformLink(opp.sellQuote.name, opp.sellQuote.url),
+          );
+          subText = `${formatTransferLegShort(opp.leg1TransferType, opp.leg1Network, opp.leg1FeeCoins, opp.fromCoin)} · ${copy.swapStepLabel} ${formatPct(opp.swapFeeRate * 100, false)} · ${formatTransferLegShort(opp.leg2TransferType, opp.leg2Network, opp.leg2FeeCoins, opp.toCoin)}`;
+        } else {
+          main.append(
+            coinTag,
+            createPlatformLink(opp.buyQuote.name, opp.buyQuote.url),
+            document.createTextNode(' → '),
+            createPlatformLink(opp.sellQuote.name, opp.sellQuote.url),
+          );
+          const legSummary =
+            opp.swapMode === 'at_buy'
+              ? formatTransferLegShort(
+                  opp.leg2TransferType,
+                  opp.leg2Network,
+                  opp.leg2FeeCoins,
+                  opp.toCoin,
+                )
+              : formatTransferLegShort(
+                  opp.leg1TransferType,
+                  opp.leg1Network,
+                  opp.leg1FeeCoins,
+                  opp.fromCoin,
+                );
+          subText = `${copy.swapStepLabel} ${isEn ? 'at' : 'en'} ${opp.swapVenueName} (${formatPct(opp.swapFeeRate * 100, false)}) · ${legSummary}`;
+        }
+        costSubText = `${copy.swapStepLabel} ${formatArs(opp.swapFeeArs)}`;
       } else {
         const opp = item.opp;
         const coinTag = el(
@@ -2048,6 +2308,7 @@ export function initializeFinanceDashboard(): void {
         tdStatus.appendChild(createBadge('Operable (P2P)', 'accent'));
       } else if (
         item.circuitType !== 'direct_crypto' &&
+        item.circuitType !== 'direct_swap' &&
         item.opp.hasClosedMarket
       ) {
         tdStatus.appendChild(
@@ -2443,6 +2704,8 @@ export function initializeFinanceDashboard(): void {
       directOpportunities = [];
       allBridgeOpportunities = [];
       bridgeOpportunities = [];
+      allDirectSwapOpportunities = [];
+      directSwapOpportunities = [];
       unifiedOpportunities = [];
       updateCircuitTabPills();
       renderBestOpportunity();
@@ -2524,6 +2787,15 @@ export function initializeFinanceDashboard(): void {
       options: { ...commonOpts, maxResults: 50 },
     });
 
+    const computedDirectSwap = computeDirectCryptoSwapOpportunities({
+      usdtArs: snapshot.usdtArs,
+      usdtFees: snapshot.usdtFees,
+      usdcArs: snapshot.usdcArs,
+      usdcFees: snapshot.usdcFees,
+      stablecoinSwap: snapshot.stablecoinSwap,
+      options: { ...commonOpts, maxResults: 50 },
+    });
+
     allComputedOpportunities = computed;
     opportunities = prefs.onlyProfitable
       ? computed.filter((o) => o.netProfitArs > 0)
@@ -2539,10 +2811,16 @@ export function initializeFinanceDashboard(): void {
       ? computedBridge.filter((o) => o.netProfitArs > 0)
       : computedBridge;
 
+    allDirectSwapOpportunities = computedDirectSwap;
+    directSwapOpportunities = prefs.onlyProfitable
+      ? computedDirectSwap.filter((o) => o.netProfitArs > 0)
+      : computedDirectSwap;
+
     unifiedOpportunities = buildUnifiedArbitrageRanking({
       classic: opportunities,
       direct: directOpportunities,
       bridge: bridgeOpportunities,
+      directSwap: directSwapOpportunities,
       maxResults: 80,
     });
 
@@ -2550,7 +2828,8 @@ export function initializeFinanceDashboard(): void {
       selectedOpportunityId !== null &&
       (allComputedOpportunities.some((o) => o.id === selectedOpportunityId) ||
         allDirectOpportunities.some((o) => o.id === selectedOpportunityId) ||
-        allBridgeOpportunities.some((o) => o.id === selectedOpportunityId));
+        allBridgeOpportunities.some((o) => o.id === selectedOpportunityId) ||
+        allDirectSwapOpportunities.some((o) => o.id === selectedOpportunityId));
     if (!knownSelected) {
       selectedOpportunityId = null;
     }

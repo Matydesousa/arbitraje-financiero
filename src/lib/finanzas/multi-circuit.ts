@@ -12,6 +12,7 @@ import type {
   CryptoQuote,
   CryptoTransferType,
   DirectCryptoOpportunity,
+  DirectCryptoSwapOpportunity,
   OfficialUsdQuote,
   StablecoinSwapQuote,
   StablecoinSymbol,
@@ -886,17 +887,410 @@ export function computeBridge4StepOpportunities(params: {
   return results.slice(0, maxResults);
 }
 
+/**
+ * Calcula vueltas directas con swap (sin pasar por dólar oficial):
+ * ARS -> fromCoin -> Swap (USDT <-> USDC) -> toCoin -> ARS.
+ */
+export function computeDirectCryptoSwapOpportunities(params: {
+  usdtArs: CryptoQuote[];
+  usdtFees: UsdtFeesMap;
+  usdcArs?: CryptoQuote[];
+  usdcFees?: UsdtFeesMap;
+  stablecoinSwap?: StablecoinSwapQuote | null;
+  options: ArbitrageFilterOptions;
+}): DirectCryptoSwapOpportunity[] {
+  const {
+    usdtArs,
+    usdtFees,
+    usdcArs = [],
+    usdcFees = {},
+    stablecoinSwap,
+    options,
+  } = params;
+
+  if (usdtArs.length === 0 || usdcArs.length === 0) return [];
+
+  const capitalArs = Number.isFinite(options.capitalArs)
+    ? Math.max(1000, options.capitalArs)
+    : 1_000_000;
+  const exchangeFilter =
+    options.selectedExchanges !== undefined
+      ? new Set(options.selectedExchanges.map((s) => s.toLowerCase()))
+      : null;
+  const onlyOperableNow = options.onlyOperableNow ?? true;
+  const includeP2p = options.includeP2p ?? true;
+  const includeIncompatible = options.includeIncompatible ?? false;
+  const maxResults = options.maxResults ?? 50;
+  const enabledPlansSet = new Set(
+    (options.enabledPlans ?? []).map((p) => p.toLowerCase()),
+  );
+
+  const swapAsk =
+    stablecoinSwap &&
+    Number.isFinite(stablecoinSwap.ask) &&
+    stablecoinSwap.ask > 0
+      ? stablecoinSwap.ask
+      : 1;
+  const swapBid =
+    stablecoinSwap &&
+    Number.isFinite(stablecoinSwap.bid) &&
+    stablecoinSwap.bid > 0
+      ? stablecoinSwap.bid
+      : 1;
+
+  const binanceMeta = getExchangeMeta('binance');
+  const binanceAllowed =
+    !exchangeFilter ||
+    exchangeFilter.has('binance') ||
+    exchangeFilter.has('binancep2p');
+
+  const uniqueRoutes = new Map<string, DirectCryptoSwapOpportunity>();
+
+  const evaluateLeg = (
+    fromSlug: string,
+    toSlug: string,
+    feesMap: UsdtFeesMap,
+    grossCoins: number,
+    exitBidArs: number,
+  ) => {
+    const resolved = resolveCryptoTransfer(fromSlug, toSlug, feesMap, {
+      usdtGross: grossCoins,
+      sellTotalBid: exitBidArs,
+      capitalArs,
+    });
+    const opt = resolved.selectedOption;
+    return {
+      type: resolved.type,
+      network: resolved.network,
+      feeCoins: resolved.feeUsdt,
+      compatible: resolved.compatible,
+      verified:
+        resolved.type === 'same_platform' ||
+        resolved.type === 'internal' ||
+        Boolean(opt?.verified),
+      hasKnownCost:
+        resolved.type !== 'onchain' ||
+        (opt !== null && opt.withdrawFeeUsdt !== null),
+      meetsMinimums:
+        resolved.type !== 'onchain' || (opt?.meetsMinimums ?? true),
+      requiresMemo: Boolean(opt?.requiresMemo),
+    };
+  };
+
+  const evaluateDirection = (
+    fromCoin: StablecoinSymbol,
+    toCoin: StablecoinSymbol,
+    rawBuyers: CryptoQuote[],
+    rawSellers: CryptoQuote[],
+    fromFeesMap: UsdtFeesMap,
+    toFeesMap: UsdtFeesMap,
+    swapRate: number,
+  ) => {
+    const buyers = rawBuyers.filter((q) => {
+      if (q.totalAsk <= 0 || !Number.isFinite(q.totalAsk)) return false;
+      if (exchangeFilter && !exchangeFilter.has(q.slug.toLowerCase())) {
+        return false;
+      }
+      if (onlyOperableNow && q.isStale) return false;
+      if (
+        (onlyOperableNow || !includeIncompatible) &&
+        !isQuotePlanEligible(q, enabledPlansSet)
+      ) {
+        return false;
+      }
+      if (!includeIncompatible && q.arsWithdrawMethod === 'international') {
+        return false;
+      }
+      if (!includeP2p && q.arsWithdrawMethod === 'p2p') return false;
+      return true;
+    });
+
+    const sellers = rawSellers.filter((q) => {
+      if (!q.hasLiquidity || q.totalBid <= 0 || !Number.isFinite(q.totalBid)) {
+        return false;
+      }
+      if (exchangeFilter && !exchangeFilter.has(q.slug.toLowerCase())) {
+        return false;
+      }
+      if (onlyOperableNow && q.isStale) return false;
+      if (
+        (onlyOperableNow || !includeIncompatible) &&
+        !isQuotePlanEligible(q, enabledPlansSet)
+      ) {
+        return false;
+      }
+      if (!includeIncompatible && q.arsWithdrawMethod === 'international') {
+        return false;
+      }
+      if (!includeP2p && q.arsWithdrawMethod === 'p2p') return false;
+      return true;
+    });
+
+    for (const buy of buyers) {
+      const buyKey = buy.slug.toLowerCase();
+      const buyMeta = getExchangeMeta(buyKey);
+      const buySwapFee = resolveSwapFeeRateForSlug(buyKey);
+
+      for (const sell of sellers) {
+        const sellKey = sell.slug.toLowerCase();
+        const sellMeta = getExchangeMeta(sellKey);
+        const sellSwapFee = resolveSwapFeeRateForSlug(sellKey);
+
+        const isP2pRoute =
+          buy.arsWithdrawMethod === 'p2p' || sell.arsWithdrawMethod === 'p2p';
+        if (!includeP2p && isP2pRoute) continue;
+
+        const swapCandidates: Array<{
+          mode: 'at_buy' | 'at_sell' | 'via_binance';
+          venueSlug: string;
+          venueName: string;
+          venueUrl: string | null;
+          swapFeeRate: number;
+        }> = [];
+
+        if (buySwapFee !== null) {
+          swapCandidates.push({
+            mode: 'at_buy',
+            venueSlug: buyKey,
+            venueName: buy.name,
+            venueUrl: buy.url,
+            swapFeeRate: buySwapFee,
+          });
+        }
+        if (sellSwapFee !== null && sellKey !== buyKey) {
+          swapCandidates.push({
+            mode: 'at_sell',
+            venueSlug: sellKey,
+            venueName: sell.name,
+            venueUrl: sell.url,
+            swapFeeRate: sellSwapFee,
+          });
+        }
+        if (
+          binanceAllowed &&
+          buyMeta.internalGroup !== 'binance' &&
+          sellMeta.internalGroup !== 'binance'
+        ) {
+          swapCandidates.push({
+            mode: 'via_binance',
+            venueSlug: 'binance',
+            venueName: binanceMeta.name,
+            venueUrl: binanceMeta.url,
+            swapFeeRate: BINANCE_SPOT_SWAP_FEE_RATE,
+          });
+        }
+
+        if (swapCandidates.length === 0) continue;
+
+        const fromCoinGross = capitalArs / buy.totalAsk;
+        const hasStaleData = buy.isStale || sell.isStale;
+        const isUserPlanEligible =
+          isQuotePlanEligible(buy, enabledPlansSet) &&
+          isQuotePlanEligible(sell, enabledPlansSet);
+        const routeKey = `${buyKey}__${fromCoin}__${toCoin}__${sellKey}`;
+
+        for (const sc of swapCandidates) {
+          const leg1 =
+            sc.mode === 'at_buy'
+              ? {
+                  type: 'same_platform' as CryptoTransferType,
+                  network: null,
+                  feeCoins: 0,
+                  compatible: true,
+                  verified: true,
+                  hasKnownCost: true,
+                  meetsMinimums: true,
+                  requiresMemo: false,
+                }
+              : evaluateLeg(
+                  buy.slug,
+                  sc.venueSlug,
+                  fromFeesMap,
+                  fromCoinGross,
+                  sell.totalBid / swapRate,
+                );
+
+          if (!includeIncompatible && !leg1.compatible) continue;
+
+          const amountIntoSwap = Math.max(0, fromCoinGross - leg1.feeCoins);
+          const grossToAfterSwap = amountIntoSwap * swapRate;
+          const swapFeeCoins = grossToAfterSwap * sc.swapFeeRate;
+          const toCoinAfterSwap = Math.max(0, grossToAfterSwap - swapFeeCoins);
+
+          const leg2 =
+            sc.mode === 'at_sell'
+              ? {
+                  type: 'same_platform' as CryptoTransferType,
+                  network: null,
+                  feeCoins: 0,
+                  compatible: true,
+                  verified: true,
+                  hasKnownCost: true,
+                  meetsMinimums: true,
+                  requiresMemo: false,
+                }
+              : evaluateLeg(
+                  sc.venueSlug,
+                  sell.slug,
+                  toFeesMap,
+                  toCoinAfterSwap,
+                  sell.totalBid,
+                );
+
+          if (!includeIncompatible && !leg2.compatible) continue;
+
+          const toCoinNet = Math.max(0, toCoinAfterSwap - leg2.feeCoins);
+          const finalArs = toCoinNet * sell.totalBid;
+          const swapFeeArs = swapFeeCoins * sell.totalBid;
+          const leg1CostArs =
+            leg1.feeCoins * swapRate * (1 - sc.swapFeeRate) * sell.totalBid;
+          const leg2CostArs = leg2.feeCoins * sell.totalBid;
+          const networkCostsArs = leg1CostArs + leg2CostArs;
+          const additionalCostsArs = networkCostsArs + swapFeeArs;
+          const netProfitArs = finalArs - capitalArs;
+          const profitPct = (netProfitArs / capitalArs) * 100;
+
+          const isOperable =
+            !hasStaleData &&
+            isUserPlanEligible &&
+            buy.arsWithdrawMethod !== 'international' &&
+            sell.arsWithdrawMethod !== 'international' &&
+            leg1.compatible &&
+            leg1.verified &&
+            leg1.hasKnownCost &&
+            leg1.meetsMinimums &&
+            leg2.compatible &&
+            leg2.verified &&
+            leg2.hasKnownCost &&
+            leg2.meetsMinimums;
+
+          if (onlyOperableNow && hasStaleData) continue;
+
+          const warnings: string[] = [];
+          if (hasStaleData) warnings.push('Cotización desactualizada');
+          if (!isUserPlanEligible) {
+            warnings.push('Requiere suscripción paga no activada');
+          }
+          if (buy.arsWithdrawMethod === 'p2p') {
+            warnings.push('Compra en ARS vía P2P');
+          }
+          if (sell.arsWithdrawMethod === 'p2p') {
+            warnings.push('Venta en ARS vía P2P');
+          }
+          if (!leg1.verified || !leg2.verified) {
+            warnings.push('Alguna comisión de red no está verificada');
+          }
+          if (leg1.requiresMemo || leg2.requiresMemo) {
+            warnings.push('Alguna red requiere MEMO/comentario obligatorio');
+          }
+          if (!leg1.meetsMinimums || !leg2.meetsMinimums) {
+            warnings.push('El monto está por debajo del mínimo de alguna red');
+          }
+          if (!stablecoinSwap) {
+            warnings.push(
+              'Tasa USDC/USDT en referencia 1:1 (spot temporalmente no disponible)',
+            );
+          }
+
+          const candidate: DirectCryptoSwapOpportunity = {
+            id: `dswap__${routeKey}`,
+            circuitType: 'direct_swap',
+            fromCoin,
+            toCoin,
+            buyQuote: buy,
+            sellQuote: sell,
+            swapVenueSlug: sc.venueSlug,
+            swapVenueName: sc.venueName,
+            swapVenueUrl: sc.venueUrl,
+            swapMode: sc.mode,
+            swapRate,
+            swapFeeRate: sc.swapFeeRate,
+            swapFeeArs,
+            capitalArs,
+            fromCoinGross,
+            leg1TransferType: leg1.type,
+            leg1Network: leg1.network,
+            leg1FeeCoins: leg1.feeCoins,
+            leg1RequiresMemo: leg1.requiresMemo,
+            leg1Verified: leg1.verified,
+            amountIntoSwap,
+            toCoinAfterSwap,
+            leg2TransferType: leg2.type,
+            leg2Network: leg2.network,
+            leg2FeeCoins: leg2.feeCoins,
+            leg2RequiresMemo: leg2.requiresMemo,
+            leg2Verified: leg2.verified,
+            toCoinNet,
+            finalArs,
+            networkCostsArs,
+            additionalCostsArs,
+            netProfitArs,
+            profitPct,
+            hasStaleData,
+            isUserPlanEligible,
+            isP2pRoute,
+            isOperable,
+            warnings,
+          };
+
+          const existing = uniqueRoutes.get(routeKey);
+          if (
+            !existing ||
+            (candidate.isOperable && !existing.isOperable) ||
+            (candidate.isOperable === existing.isOperable &&
+              candidate.profitPct > existing.profitPct)
+          ) {
+            uniqueRoutes.set(routeKey, candidate);
+          }
+        }
+      }
+    }
+  };
+
+  evaluateDirection(
+    'USDT',
+    'USDC',
+    usdtArs,
+    usdcArs,
+    usdtFees,
+    usdcFees,
+    1 / swapAsk,
+  );
+  evaluateDirection(
+    'USDC',
+    'USDT',
+    usdcArs,
+    usdtArs,
+    usdcFees,
+    usdtFees,
+    swapBid,
+  );
+
+  const results = Array.from(uniqueRoutes.values());
+  results.sort((a, b) => {
+    if (a.isOperable !== b.isOperable) return a.isOperable ? -1 : 1;
+    if (Math.abs(b.profitPct - a.profitPct) > 1e-9) {
+      return b.profitPct - a.profitPct;
+    }
+    return a.additionalCostsArs - b.additionalCostsArs;
+  });
+
+  return results.slice(0, maxResults);
+}
+
 export function buildUnifiedArbitrageRanking(params: {
   classic: ArbitrageOpportunity[];
   direct: DirectCryptoOpportunity[];
   bridge: Bridge4StepOpportunity[];
+  directSwap?: DirectCryptoSwapOpportunity[];
   maxResults?: number;
 }): UnifiedArbitrageItem[] {
-  const { classic, direct, bridge, maxResults = 80 } = params;
+  const { classic, direct, bridge, directSwap = [], maxResults = 80 } = params;
   const items: UnifiedArbitrageItem[] = [
     ...classic.map((opp) => ({ circuitType: 'classic' as const, opp })),
     ...direct.map((opp) => ({ circuitType: 'direct_crypto' as const, opp })),
     ...bridge.map((opp) => ({ circuitType: 'bridge_4step' as const, opp })),
+    ...directSwap.map((opp) => ({ circuitType: 'direct_swap' as const, opp })),
   ];
 
   items.sort((a, b) => {
