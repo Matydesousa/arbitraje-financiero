@@ -580,12 +580,115 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Visualización del circuito en 3 pasos */
+/* Visualización del circuito en 2, 3 o 4 pasos */
+.fin-circuit-bar {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fin-circuit-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+
+.fin-circuit-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.fin-circuit-tabs .fin-tab {
+  flex: none;
+  scroll-snap-align: start;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.fin-circuit-tabs .fin-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 0;
+  border-block-end: 3px solid var(--accent);
+  border-radius: 2px;
+}
+
+.fin-tab-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  background: #172b45;
+  color: var(--muted);
+  border: 1px solid #354b70;
+}
+
+.fin-tab-pill[hidden] {
+  display: none;
+}
+
+.fin-tab-pill[data-tone='positive'] {
+  color: var(--fin-positive);
+  background: var(--fin-positive-bg);
+  border-color: var(--fin-positive-border);
+}
+
+.fin-tab-pill[data-tone='negative'] {
+  color: var(--fin-negative);
+  background: var(--fin-negative-bg);
+  border-color: var(--fin-negative-border);
+}
+
+.fin-circuit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  border: 1px solid #354b70;
+  background: #14243e;
+  color: #cfe0fb;
+  white-space: nowrap;
+}
+
+.fin-circuit-badge[data-circuit='direct_crypto'] {
+  border-color: var(--fin-positive-border);
+  background: var(--fin-positive-bg);
+  color: var(--fin-positive);
+}
+
+.fin-circuit-badge[data-circuit='bridge_4step'] {
+  border-color: #8ab7f055;
+  background: #8ab7f01a;
+  color: var(--accent);
+}
+
 .fin-route {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
+}
+
+.fin-route--2 {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.fin-route--4 {
+  grid-template-columns:
+    minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr)
+    auto minmax(0, 1fr);
+}
+
+@media (max-width: 1180px) {
+  .fin-route--4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fin-step {

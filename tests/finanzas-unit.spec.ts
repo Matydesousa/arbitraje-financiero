@@ -11,6 +11,12 @@ import {
   sortOfficialUsdQuotes,
 } from '../src/lib/finanzas/arbitrage';
 import {
+  applyNetworkOverrideToDirectOpportunity,
+  buildUnifiedArbitrageRanking,
+  computeBridge4StepOpportunities,
+  computeDirectCryptoOpportunities,
+} from '../src/lib/finanzas/multi-circuit';
+import {
   mergeUsdtFeesSources,
   normalizeNetworkId,
   parseBitgetUsdtChains,
@@ -4814,4 +4820,266 @@ test('catálogo actualizado: deduplica ripiopix/vesseo, incluye bancos/casas BCR
   expect(discoveredUsdc).toBeDefined();
   expect(discoveredUsdc!.supportedCurrencies).toContain('USDC');
   expect(discoveredUsdc!.supportedOperations).toContain('crypto_trade');
+});
+
+test('multi-circuito: parseo USDCUSDT, Directas 24/7, Puente 4 pasos (at_buy/at_sell/via_binance) y ranking unificado', () => {
+  // 1. parseBinanceSpotBookTickers parsea USDCUSDT y descarta valores fuera de rango
+  const parsed = parseBinanceSpotBookTickers([
+    { symbol: 'USDTARS', askPrice: '1755', bidPrice: '1750' },
+    { symbol: 'USDCARS', askPrice: '1758', bidPrice: '1752' },
+    { symbol: 'USDCUSDT', askPrice: '1.0005', bidPrice: '0.9998' },
+  ]);
+  expect(parsed.usdcUsdt).toEqual({ ask: 1.0005, bid: 0.9998 });
+  const parsedBad = parseBinanceSpotBookTickers([
+    { symbol: 'USDCUSDT', askPrice: '1.25', bidPrice: '1.20' },
+  ]);
+  expect(parsedBad.usdcUsdt).toBeNull();
+
+  const bankOpen = makeBank({
+    slug: 'brubank',
+    name: 'Brubank',
+    ask: 1620,
+    is24x7: true,
+    marketStatus: 'open',
+  });
+
+  const usdtArs = [
+    makeCrypto({
+      slug: 'fiwind',
+      name: 'Fiwind',
+      totalAsk: 1700,
+      totalBid: 1710,
+      arsWithdrawMethod: 'cvu_cbu',
+    }),
+    makeCrypto({
+      slug: 'satoshitango',
+      name: 'SatoshiTango',
+      totalAsk: 1730,
+      totalBid: 1745,
+      arsWithdrawMethod: 'cvu_cbu',
+    }),
+    makeCrypto({
+      slug: 'binancep2p',
+      name: 'Binance P2P',
+      totalAsk: 1690,
+      totalBid: 1760,
+      arsWithdrawMethod: 'p2p',
+    }),
+    makeCrypto({
+      slug: 'binance',
+      name: 'Binance',
+      totalAsk: 1650,
+      totalBid: 1800,
+      arsWithdrawMethod: 'international', // Excluido en directas
+    }),
+  ];
+
+  const usdcArs = [
+    makeCrypto({
+      slug: 'arq',
+      name: 'ARQ (DolarApp)',
+      totalAsk: 1720,
+      totalBid: 1770,
+      arsWithdrawMethod: 'cvu_cbu',
+    }),
+  ];
+
+  const usdtUsd = [
+    makeCrypto({
+      slug: 'fiwind',
+      name: 'Fiwind',
+      totalAsk: 1.03,
+      usdDepositMethod: 'cbu_ar',
+    }),
+    makeCrypto({
+      slug: 'letsbit',
+      name: "Let'sBit",
+      totalAsk: 1.02,
+      usdDepositMethod: 'cbu_ar',
+    }),
+  ];
+
+  const usdcUsd = [
+    makeCrypto({
+      slug: 'fiwind',
+      name: 'Fiwind',
+      totalAsk: 1.04,
+      usdDepositMethod: 'cbu_ar',
+    }),
+  ];
+
+  const fees: UsdtFeesMap = {
+    fiwind: {
+      TON: {
+        withdraw: 0,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_docs',
+      },
+      POLYGON: {
+        withdraw: 0.5,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_docs',
+      },
+    },
+    satoshitango: {
+      TON: {
+        withdraw: 0,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_docs',
+      },
+      POLYGON: {
+        withdraw: 0.5,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_docs',
+      },
+    },
+    letsbit: {
+      POLYGON: {
+        withdraw: 0.5,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_docs',
+      },
+    },
+    binance: {
+      POLYGON: {
+        withdraw: 0.1,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_api',
+      },
+    },
+    binancep2p: {
+      POLYGON: {
+        withdraw: 0.1,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_api',
+      },
+    },
+    arq: {
+      POLYGON: {
+        withdraw: 3,
+        depositFee: 3,
+        time: 1_797_594_000,
+        verified: true,
+        source: 'official_docs',
+      },
+    },
+  };
+
+  // 2. Directas 24/7 sin P2P ni exchanges internacionales ni auto-pares
+  const directNoP2p = computeDirectCryptoOpportunities({
+    usdtArs,
+    usdtFees: fees,
+    usdcArs,
+    usdcFees: fees,
+    options: { capitalArs: 1_000_000, includeP2p: false },
+  });
+  expect(directNoP2p.some((o) => o.isP2pRoute)).toBe(false);
+  expect(
+    directNoP2p.some(
+      (o) => o.buyQuote.slug === 'binance' || o.sellQuote.slug === 'binance',
+    ),
+  ).toBe(false);
+  expect(directNoP2p.some((o) => o.buyQuote.slug === o.sellQuote.slug)).toBe(
+    false,
+  );
+
+  const fiwindToSatoshi = directNoP2p.find(
+    (o) =>
+      o.buyQuote.slug === 'fiwind' &&
+      o.sellQuote.slug === 'satoshitango' &&
+      o.stablecoin === 'USDT',
+  )!;
+  expect(fiwindToSatoshi).toBeDefined();
+  expect(fiwindToSatoshi.transferNetwork).toBe('TON');
+  expect(fiwindToSatoshi.isTransferBonified).toBe(true);
+  expect(fiwindToSatoshi.netProfitArs).toBeGreaterThan(0);
+
+  // Override manual de red a POLYGON descuenta 0.50 USDT
+  const switched = applyNetworkOverrideToDirectOpportunity(
+    fiwindToSatoshi,
+    'POLYGON',
+  );
+  expect(switched.transferNetwork).toBe('POLYGON');
+  expect(switched.totalTransferFeeUsdt).toBe(0.5);
+  expect(switched.netProfitArs).toBeLessThan(fiwindToSatoshi.netProfitArs);
+
+  // Con P2P habilitado incluye Binance P2P
+  const directWithP2p = computeDirectCryptoOpportunities({
+    usdtArs,
+    usdtFees: fees,
+    usdcArs,
+    usdcFees: fees,
+    options: { capitalArs: 1_000_000, includeP2p: true },
+  });
+  expect(directWithP2p.some((o) => o.isP2pRoute)).toBe(true);
+
+  // 3. Puente 4 pasos evalúa USDT -> USDC hacia ARQ descontando swap fee + depositFee 3 USDC
+  const bridges = computeBridge4StepOpportunities({
+    officialUsd: [bankOpen],
+    usdtUsd,
+    usdtArs,
+    usdtFees: fees,
+    usdcUsd,
+    usdcArs,
+    usdcFees: fees,
+    stablecoinSwap: {
+      ask: 1.0005,
+      bid: 0.9998,
+      source: 'binance_spot',
+      updatedAt: '2026-12-21T11:00:00.000Z',
+    },
+    options: { capitalArs: 1_000_000, includeP2p: false },
+  });
+  expect(bridges.length).toBeGreaterThan(0);
+
+  const letsbitToArq = bridges.find(
+    (b) =>
+      b.buyCrypto.slug === 'letsbit' &&
+      b.fromCoin === 'USDT' &&
+      b.toCoin === 'USDC' &&
+      b.sellCrypto.slug === 'arq',
+  )!;
+  expect(letsbitToArq).toBeDefined();
+  expect(letsbitToArq.isOperable).toBe(true);
+  expect(letsbitToArq.swapFeeArs).toBeGreaterThan(0);
+  // Sin duplicados por misma combinación (banco, compra, fromCoin, toCoin, venta)
+  const keys = bridges.map(
+    (b) =>
+      `${b.bank.slug}__${b.buyCrypto.slug}__${b.fromCoin}__${b.toCoin}__${b.sellCrypto.slug}`,
+  );
+  expect(new Set(keys).size).toBe(keys.length);
+
+  // 4. Ranking unificado ordena los 3 circuitos juntos por isOperable y profitPct desc
+  const classic = computeArbitrageOpportunities({
+    officialUsd: [bankOpen],
+    usdtUsd,
+    usdtArs,
+    usdtFees: fees,
+    usdcUsd,
+    usdcArs,
+    usdcFees: fees,
+    options: { capitalArs: 1_000_000, includeP2p: false },
+  });
+  const unified = buildUnifiedArbitrageRanking({
+    classic,
+    direct: directNoP2p,
+    bridge: bridges,
+  });
+  expect(unified.some((u) => u.circuitType === 'classic')).toBe(true);
+  expect(unified.some((u) => u.circuitType === 'direct_crypto')).toBe(true);
+  expect(unified.some((u) => u.circuitType === 'bridge_4step')).toBe(true);
+  for (let i = 1; i < unified.length; i++) {
+    if (unified[i - 1].opp.isOperable === unified[i].opp.isOperable) {
+      expect(unified[i - 1].opp.profitPct).toBeGreaterThanOrEqual(
+        unified[i].opp.profitPct - 1e-9,
+      );
+    }
+  }
 });

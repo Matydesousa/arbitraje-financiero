@@ -64,7 +64,7 @@ const COMPARADOLAR_USDC_URL = 'https://api.comparadolar.ar/usdc';
 const CRIPTOYA_BANCOSTODOS_URL = 'https://criptoya.com/api/bancostodos';
 const CRIPTOYA_FEES_URL = 'https://criptoya.com/api/fees';
 const BINANCE_SPOT_BOOK_URL =
-  'https://data-api.binance.vision/api/v3/ticker/bookTicker?symbols=%5B%22USDTARS%22,%22USDCARS%22%5D';
+  'https://data-api.binance.vision/api/v3/ticker/bookTicker?symbols=%5B%22USDTARS%22,%22USDCARS%22,%22USDCUSDT%22%5D';
 const RIPIO_TRADE_TICKERS_URL = 'https://api.ripiotrade.co/v4/public/tickers';
 const BITSO_USDT_ARS_TICKER_URL =
   'https://api.bitso.com/v3/ticker/?book=usdt_ars';
@@ -352,7 +352,7 @@ async function fetchDirectSpotArsBundle(
   const binance =
     binanceRes.status === 'fulfilled'
       ? parseBinanceSpotBookTickers(binanceRes.value)
-      : { usdtArs: null, usdcArs: null };
+      : { usdtArs: null, usdcArs: null, usdcUsdt: null };
   const ripio =
     ripioRes.status === 'fulfilled'
       ? parseRipioTradeTickers(ripioRes.value)
@@ -371,6 +371,7 @@ async function fetchDirectSpotArsBundle(
       ripioexchange: ripio.usdcArs,
       bitsoalpha: null,
     },
+    usdcUsdt: binance.usdcUsdt,
     fetchedAtMs: nowMs,
   };
 }
@@ -1011,6 +1012,15 @@ export async function getMarketSnapshot(options: {
     usdcUsdResult.health.status === 'cached' &&
     usdcArsResult.health.status === 'cached';
 
+  const stablecoinSwap = directSpot?.usdcUsdt
+    ? {
+        ask: directSpot.usdcUsdt.ask,
+        bid: directSpot.usdcUsdt.bid,
+        source: 'binance_spot' as const,
+        updatedAt: new Date(directSpot.fetchedAtMs || nowMs).toISOString(),
+      }
+    : null;
+
   return {
     fetchedAt: new Date(nowMs).toISOString(),
     capitalArs,
@@ -1018,6 +1028,7 @@ export async function getMarketSnapshot(options: {
     referenceUsdAsk,
     cached: allCached,
     todayHoliday,
+    stablecoinSwap,
     sources: {
       comparadolar: comparaResult.health,
       usdtUsd: usdtUsdResult.health,

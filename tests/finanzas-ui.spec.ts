@@ -3162,3 +3162,292 @@ test('catálogo de entidades pagina de a 10 con Mostrar más, Mostrar menos, res
     ).toBeLessThanOrEqual(width);
   }
 });
+
+test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pasos, Todas, teclado y responsive', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const nowSec = Math.floor(Date.parse('2026-12-04T18:00:00.000Z') / 1000);
+  const base = createMockSnapshot();
+  const snapshot: MarketSnapshot = {
+    ...base,
+    stablecoinSwap: {
+      ask: 1.0005,
+      bid: 0.9998,
+      source: 'binance_spot',
+      updatedAt: '2026-12-04T18:00:00.000Z',
+    },
+    officialUsd: [
+      {
+        ...base.officialUsd[0],
+        slug: 'brubank',
+        name: 'Brubank',
+        ask: 1620,
+        is24x7: true,
+        marketStatus: 'open',
+        isStale: false,
+      },
+    ],
+    usdtUsd: [
+      {
+        slug: 'fiwind',
+        name: 'Fiwind',
+        ask: 1.02,
+        totalAsk: 1.02,
+        bid: 1.01,
+        totalBid: 1.01,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.fiwind.io/',
+      },
+    ],
+    usdtArs: [
+      {
+        slug: 'fiwind',
+        name: 'Fiwind',
+        ask: 1700,
+        totalAsk: 1700,
+        bid: 1690,
+        totalBid: 1690,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.fiwind.io/',
+      },
+      {
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        ask: 1730,
+        totalAsk: 1730,
+        bid: 1745,
+        totalBid: 1745,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.satoshitango.com/',
+      },
+      {
+        slug: 'binancep2p',
+        name: 'Binance P2P',
+        ask: 1695,
+        totalAsk: 1695,
+        bid: 1755,
+        totalBid: 1755,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'p2p',
+        arsWithdrawMethod: 'p2p',
+        url: 'https://p2p.binance.com/',
+      },
+    ],
+    usdcUsd: [
+      {
+        slug: 'fiwind',
+        name: 'Fiwind',
+        ask: 1.03,
+        totalAsk: 1.03,
+        bid: 1.02,
+        totalBid: 1.02,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.fiwind.io/',
+      },
+    ],
+    usdcArs: [
+      {
+        slug: 'satoshitango',
+        name: 'SatoshiTango',
+        ask: 1740,
+        totalAsk: 1740,
+        bid: 1765,
+        totalBid: 1765,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://www.satoshitango.com/',
+      },
+    ],
+    usdtFees: {
+      fiwind: {
+        TON: {
+          withdraw: 0,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_docs',
+        },
+        POLYGON: {
+          withdraw: 0.5,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_docs',
+        },
+      },
+      satoshitango: {
+        TON: {
+          withdraw: 0,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_docs',
+        },
+        POLYGON: {
+          withdraw: 0.5,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_docs',
+        },
+      },
+      binance: {
+        POLYGON: {
+          withdraw: 0.1,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_api',
+        },
+      },
+      binancep2p: {
+        POLYGON: {
+          withdraw: 0.1,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_api',
+        },
+      },
+    },
+    usdcFees: {
+      fiwind: {
+        POLYGON: {
+          withdraw: 0.5,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_docs',
+        },
+      },
+      satoshitango: {
+        POLYGON: {
+          withdraw: 0.5,
+          time: nowSec - 10,
+          verified: true,
+          source: 'official_docs',
+        },
+      },
+    },
+  };
+
+  await page.route('**/api/finanzas/snapshot*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(snapshot),
+    }),
+  );
+  await page.route('**/api/finanzas/entities*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockEntities()),
+    }),
+  );
+  await page.route('**/api/finanzas/history*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockHistory()),
+    }),
+  );
+
+  await page.goto('/finanzas');
+
+  const tabClassic = page.locator('#fin-circuit-tab-classic');
+  const tabDirect = page.locator('#fin-circuit-tab-direct');
+  const tabBridge4 = page.locator('#fin-circuit-tab-bridge4');
+  const tabAll = page.locator('#fin-circuit-tab-all');
+  const bestContainer = page.locator('#fin-best-container');
+  const oppsBody = page.locator('#fin-opps-container tbody');
+
+  // 1. Por defecto: Con Dólar
+  await expect(tabClassic).toHaveAttribute('aria-selected', 'true');
+  await expect(bestContainer.locator('.fin-route')).toBeVisible();
+
+  // 2. Teclado ArrowRight cambia a Directas 24/7 y enfoca la pestaña
+  await tabClassic.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabDirect).toHaveAttribute('aria-selected', 'true');
+  await expect(tabDirect).toBeFocused();
+  await expect(bestContainer.locator('.fin-route--2')).toBeVisible();
+
+  // Cambiar red en Directas 24/7 (sin P2P -> Fiwind -> SatoshiTango TON/POLYGON)
+  await page
+    .getByRole('checkbox', { name: 'Incluir P2P', exact: true })
+    .uncheck();
+  await expect(bestContainer).toContainText('Fiwind');
+  await expect(bestContainer).toContainText('SatoshiTango');
+  await expect(
+    bestContainer.locator('.fin-network-option[data-network-id="TON"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await bestContainer
+    .locator('.fin-network-option[data-network-id="POLYGON"]')
+    .click();
+  await expect(
+    bestContainer.locator('.fin-network-option[data-network-id="POLYGON"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  // 3. Puente 4 pasos muestra .fin-route--4 con swap y comisión
+  await tabBridge4.click();
+  await expect(tabBridge4).toHaveAttribute('aria-selected', 'true');
+  await expect(bestContainer.locator('.fin-route--4')).toBeVisible();
+  await expect(bestContainer).toContainText('Swap');
+  await expect(bestContainer).toContainText('fee');
+
+  // 4. Todas mezcla badges de los 3 circuitos y "Ver vuelta" actualiza el panel superior
+  await tabAll.click();
+  await expect(tabAll).toHaveAttribute('aria-selected', 'true');
+  await expect(oppsBody.locator('.fin-circuit-badge').first()).toBeVisible();
+  const secondRowBtn = oppsBody
+    .locator('tr')
+    .nth(1)
+    .getByRole('button', { name: 'Ver vuelta' });
+  if ((await secondRowBtn.count()) > 0) {
+    await secondRowBtn.click();
+    await expect(page.locator('#fin-back-to-best-btn')).toBeVisible();
+    await page.locator('#fin-back-to-best-btn').click();
+    await expect(page.locator('#fin-back-to-best-btn')).toBeHidden();
+  }
+
+  // 5. Sin desbordamiento horizontal en 320px/390px/768px/1440px en las 4 pestañas
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const tab of [tabClassic, tabDirect, tabBridge4, tabAll]) {
+      await tab.click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        `overflow circuito ${await tab.getAttribute('id')} en ${width}px`,
+      ).toBeLessThanOrEqual(width);
+    }
+  }
+});

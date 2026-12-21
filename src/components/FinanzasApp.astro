@@ -383,6 +383,76 @@ const t = getFinanzasCopy(locale);
         </details>
       </section>
 
+      <div class="fin-circuit-bar">
+        <div
+          id="fin-circuit-tabs"
+          class="fin-tabs fin-circuit-tabs"
+          role="tablist"
+          aria-label={t.circuitTabsAria}
+        >
+          <button
+            type="button"
+            id="fin-circuit-tab-classic"
+            class="fin-tab"
+            role="tab"
+            aria-selected="true"
+            data-circuit-tab="classic"
+          >
+            <span class="fin-tab-label">{t.circuitClassic}</span>
+            <span
+              class="fin-tab-pill fin-num"
+              data-circuit-pill="classic"
+              hidden
+            ></span>
+          </button>
+          <button
+            type="button"
+            id="fin-circuit-tab-direct"
+            class="fin-tab"
+            role="tab"
+            aria-selected="false"
+            data-circuit-tab="direct_crypto"
+          >
+            <span class="fin-tab-label">{t.circuitDirect}</span>
+            <span
+              class="fin-tab-pill fin-num"
+              data-circuit-pill="direct_crypto"
+              hidden
+            ></span>
+          </button>
+          <button
+            type="button"
+            id="fin-circuit-tab-bridge4"
+            class="fin-tab"
+            role="tab"
+            aria-selected="false"
+            data-circuit-tab="bridge_4step"
+          >
+            <span class="fin-tab-label">{t.circuitBridge4}</span>
+            <span
+              class="fin-tab-pill fin-num"
+              data-circuit-pill="bridge_4step"
+              hidden
+            ></span>
+          </button>
+          <button
+            type="button"
+            id="fin-circuit-tab-all"
+            class="fin-tab"
+            role="tab"
+            aria-selected="false"
+            data-circuit-tab="all"
+          >
+            <span class="fin-tab-label">{t.circuitAll}</span>
+            <span
+              class="fin-tab-pill fin-num"
+              data-circuit-pill="all"
+              hidden
+            ></span>
+          </button>
+        </div>
+      </div>
+
       <section class="fin-card fin-best-card" aria-labelledby="fin-best-title">
         <div class="fin-section-head">
           <div>

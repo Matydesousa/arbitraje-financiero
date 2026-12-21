@@ -254,6 +254,7 @@ export interface DirectSpotArsFeed {
 export interface DirectSpotArsPairBundle {
   usdt: DirectSpotArsFeed;
   usdc: DirectSpotArsFeed;
+  usdcUsdt?: SpotTickerPrice | null;
   fetchedAtMs: number;
 }
 
@@ -268,11 +269,12 @@ function isValidSpotBook(ask: number, bid: number): boolean {
 }
 
 /**
- * Parsea Binance Spot `GET /api/v3/ticker/bookTicker?symbols=["USDTARS","USDCARS"]`.
+ * Parsea Binance Spot `GET /api/v3/ticker/bookTicker?symbols=["USDTARS","USDCARS","USDCUSDT"]`.
  */
 export function parseBinanceSpotBookTickers(raw: unknown): {
   usdtArs: SpotTickerPrice | null;
   usdcArs: SpotTickerPrice | null;
+  usdcUsdt: SpotTickerPrice | null;
 } {
   const items = Array.isArray(raw)
     ? raw
@@ -281,6 +283,7 @@ export function parseBinanceSpotBookTickers(raw: unknown): {
       : [];
   let usdtArs: SpotTickerPrice | null = null;
   let usdcArs: SpotTickerPrice | null = null;
+  let usdcUsdt: SpotTickerPrice | null = null;
 
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
@@ -294,11 +297,22 @@ export function parseBinanceSpotBookTickers(raw: unknown): {
     const bid = Number(row.bidPrice);
     if (!isValidSpotBook(ask, bid)) continue;
 
-    if (sym === 'USDTARS') usdtArs = { ask, bid };
-    else if (sym === 'USDCARS') usdcArs = { ask, bid };
+    if (sym === 'USDTARS') {
+      usdtArs = { ask, bid };
+    } else if (sym === 'USDCARS') {
+      usdcArs = { ask, bid };
+    } else if (
+      sym === 'USDCUSDT' &&
+      ask >= 0.95 &&
+      ask <= 1.05 &&
+      bid >= 0.95 &&
+      bid <= 1.05
+    ) {
+      usdcUsdt = { ask, bid };
+    }
   }
 
-  return { usdtArs, usdcArs };
+  return { usdtArs, usdcArs, usdcUsdt };
 }
 
 /**
