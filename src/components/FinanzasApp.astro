@@ -470,6 +470,47 @@ const t = getFinanzasCopy(locale);
             <div id="fin-wa-list" class="fin-wa-list"></div>
           </div>
         </details>
+
+        <details id="fin-arq-rate-details" class="fin-platforms-details">
+          <summary>
+            <span>{t.arqRateBarLabel}</span>
+            <span id="fin-arq-rate-summary" class="fin-platforms-count">
+              {t.arqRatePlaceholderPrefix} —
+            </span>
+          </summary>
+          <div id="fin-arq-rate-bar" class="fin-arq-rate-bar">
+            <div class="fin-arq-rate-controls">
+              <div class="fin-input-wrap fin-arq-rate-input-wrap">
+                <span class="fin-input-prefix" aria-hidden="true">
+                  1 USD =
+                </span>
+                <input
+                  id="fin-arq-cbu-rate"
+                  class="fin-input fin-num"
+                  type="text"
+                  inputmode="decimal"
+                  aria-label={t.arqRateBarLabel}
+                  placeholder="0,9484"
+                  autocomplete="off"
+                />
+                <span class="fin-input-prefix" aria-hidden="true">
+                  USDs
+                </span>
+              </div>
+              <button
+                id="fin-arq-cbu-rate-reset"
+                type="button"
+                class="fin-btn fin-btn-sm"
+                hidden
+              >
+                {t.arqRateResetBtn}
+              </button>
+            </div>
+            <p id="fin-arq-rate-hint" class="fin-arq-rate-hint">
+              {t.arqRateHintEstimated}
+            </p>
+          </div>
+        </details>
       </section>
 
       <div class="fin-circuit-bar">
@@ -554,56 +595,6 @@ const t = getFinanzasCopy(locale);
               hidden
             ></span>
           </button>
-          <button
-            type="button"
-            id="fin-circuit-tab-arq-cbu"
-            class="fin-tab"
-            role="tab"
-            aria-selected="false"
-            data-circuit-tab="arq_cbu"
-          >
-            <span class="fin-tab-label">{t.circuitArqCbu}</span>
-            <span
-              class="fin-tab-pill fin-num"
-              data-circuit-pill="arq_cbu"
-              hidden
-            ></span>
-          </button>
-        </div>
-
-        <div id="fin-arq-rate-bar" class="fin-arq-rate-bar" hidden>
-          <div class="fin-arq-rate-controls">
-            <label for="fin-arq-cbu-rate" class="fin-arq-rate-label">
-              {t.arqRateBarLabel}
-            </label>
-            <div class="fin-input-wrap fin-arq-rate-input-wrap">
-              <span class="fin-input-prefix" aria-hidden="true">
-                1 USD =
-              </span>
-              <input
-                id="fin-arq-cbu-rate"
-                class="fin-input fin-num"
-                type="text"
-                inputmode="decimal"
-                placeholder="0,9484"
-                autocomplete="off"
-              />
-              <span class="fin-input-prefix" aria-hidden="true">
-                USDs
-              </span>
-            </div>
-            <button
-              id="fin-arq-cbu-rate-reset"
-              type="button"
-              class="fin-btn fin-btn-sm"
-              hidden
-            >
-              {t.arqRateResetBtn}
-            </button>
-          </div>
-          <p id="fin-arq-rate-hint" class="fin-arq-rate-hint">
-            {t.arqRateHintEstimated}
-          </p>
         </div>
       </div>
 

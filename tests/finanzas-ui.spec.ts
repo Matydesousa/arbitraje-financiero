@@ -3692,37 +3692,40 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
   await page.goto('/finanzas');
 
   const tabAll = page.locator('#fin-circuit-tab-all');
-  const tabArq = page.locator('#fin-circuit-tab-arq-cbu');
-  const arqRateBar = page.locator('#fin-arq-rate-bar');
+  const tabClassic = page.locator('#fin-circuit-tab-classic');
+  const arqRateDetails = page.locator('#fin-arq-rate-details');
+  const arqRateSummary = page.locator('#fin-arq-rate-summary');
   const arqRateInput = page.locator('#fin-arq-cbu-rate');
   const arqRateReset = page.locator('#fin-arq-cbu-rate-reset');
   const bestContainer = page.locator('#fin-best-container');
   const oppsBody = page.locator('#fin-opps-container tbody');
 
-  // 1. En Todas aparece el badge ARQ CBU + Estimado y el tab ARQ CBU tiene pill %
+  // 1. Sin pestaña redundante: queda dentro de Oficial → Cripto y Todas con badge Estimado
+  await expect(page.locator('#fin-circuit-tab-arq-cbu')).toHaveCount(0);
   await expect(tabAll).toHaveAttribute('aria-selected', 'true');
   await expect(
-    oppsBody.locator('.fin-circuit-badge[data-circuit="arq_cbu"]').first(),
-  ).toHaveText('ARQ CBU');
+    oppsBody.locator('.fin-circuit-badge[data-circuit="classic"]').first(),
+  ).toHaveText('Oficial → Cripto');
   await expect(oppsBody).toContainText('Estimado');
-  await expect(tabArq.locator('[data-circuit-pill="arq_cbu"]')).toContainText(
-    '+1,33 %',
-  );
-  await expect(arqRateBar).toBeHidden();
+  await expect(
+    tabClassic.locator('[data-circuit-pill="classic"]'),
+  ).toContainText('+1,33 %');
+  await expect(arqRateSummary).toContainText('Estimado: 1 USD ≈ 0,9487 USDs');
 
-  // 2. Pestaña ARQ CBU muestra barra de ajuste manual y detalle con Estimado
-  await tabArq.click();
-  await expect(tabArq).toHaveAttribute('aria-selected', 'true');
-  await expect(arqRateBar).toBeVisible();
+  // 2. Pestaña Oficial → Cripto muestra el detalle ARQ CBU con Estimado
+  await tabClassic.click();
+  await expect(tabClassic).toHaveAttribute('aria-selected', 'true');
   await expect(bestContainer).toContainText('Banco del Sol');
   await expect(bestContainer).toContainText('ARQ (DolarApp)');
   await expect(bestContainer).toContainText('Estimado');
   await expect(bestContainer).toContainText('1 USD ≈ 0,9487 USDs');
   await expect(bestContainer).toContainText('+1,33 %');
 
-  // 3. Ingresar tasa manual 0,9456 cambia badge a Manual y recalcula todos los bancos -> ARQ
+  // 3. Abrir ajuste opcional en Parámetros, ingresar 0,9456 -> Manual y +1,00 %
+  await arqRateDetails.locator('summary').click();
   await arqRateInput.fill('0,9456');
   await expect(arqRateReset).toBeVisible();
+  await expect(arqRateSummary).toContainText('Manual: 1 USD = 0,9456 USDs');
   await expect(bestContainer).toContainText('Manual');
   await expect(bestContainer).toContainText('1 USD = 0,9456 USDs');
   // 1_000_000 / 1640 * 0.9456 * 1751.76 = 1_010_039.18 -> +1,00 %
@@ -3731,6 +3734,7 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
   // 4. Reset vuelve a Estimado (+1,33 %)
   await arqRateReset.click();
   await expect(arqRateReset).toBeHidden();
+  await expect(arqRateSummary).toContainText('Estimado: 1 USD ≈ 0,9487 USDs');
   await expect(bestContainer).toContainText('Estimado');
   await expect(bestContainer).toContainText('+1,33 %');
 

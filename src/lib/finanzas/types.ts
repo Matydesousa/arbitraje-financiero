@@ -203,12 +203,7 @@ export interface ArbitrageFilterOptions {
 }
 
 export type ArbitrageCircuitMode =
-  | 'classic'
-  | 'direct_crypto'
-  | 'bridge_4step'
-  | 'direct_swap'
-  | 'arq_cbu'
-  | 'all';
+  'classic' | 'direct_crypto' | 'bridge_4step' | 'direct_swap' | 'all';
 
 export interface StablecoinSwapQuote {
   ask: number; // USDT paid to buy 1 USDC

@@ -194,7 +194,7 @@ export function initializeFinanceDashboard(): void {
   const circuitTabs = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-circuit-tab]'),
   );
-  const arqRateBarEl = document.getElementById('fin-arq-rate-bar');
+  const arqRateSummaryEl = document.getElementById('fin-arq-rate-summary');
   const arqRateInput = document.getElementById(
     'fin-arq-cbu-rate',
   ) as HTMLInputElement | null;
@@ -287,8 +287,6 @@ export function initializeFinanceDashboard(): void {
   let activeCircuit: ArbitrageCircuitMode = 'all';
   let allComputedOpportunities: ArbitrageOpportunity[] = [];
   let opportunities: ArbitrageOpportunity[] = [];
-  let allArqCbuOpportunities: ArbitrageOpportunity[] = [];
-  let arqCbuOpportunities: ArbitrageOpportunity[] = [];
   let arqManualUsdToUsds: number | null = null;
   let allDirectOpportunities: DirectCryptoOpportunity[] = [];
   let directOpportunities: DirectCryptoOpportunity[] = [];
@@ -1814,9 +1812,6 @@ export function initializeFinanceDashboard(): void {
   }
 
   function syncArqRateBarUi() {
-    if (!arqRateBarEl) return;
-    arqRateBarEl.hidden =
-      activeCircuit !== 'arq_cbu' && arqManualUsdToUsds === null;
     if (arqRateResetBtn) {
       arqRateResetBtn.hidden = arqManualUsdToUsds === null;
     }
@@ -1825,6 +1820,16 @@ export function initializeFinanceDashboard(): void {
       (q) => q.slug.toLowerCase() === 'dolarapp' && q.totalAsk > 0,
     );
     const estUsdToUsds = baseArq ? 1 / baseArq.totalAsk : null;
+
+    if (arqRateSummaryEl) {
+      if (arqManualUsdToUsds !== null) {
+        arqRateSummaryEl.textContent = `${copy.manualRateBadge}: 1 USD = ${arqManualUsdToUsds.toFixed(4).replace('.', ',')} USDs`;
+      } else if (estUsdToUsds !== null) {
+        arqRateSummaryEl.textContent = `${copy.arqRatePlaceholderPrefix} 1 USD ≈ ${estUsdToUsds.toFixed(4).replace('.', ',')} USDs`;
+      } else {
+        arqRateSummaryEl.textContent = `${copy.arqRatePlaceholderPrefix} —`;
+      }
+    }
 
     if (arqRateInput) {
       arqRateInput.placeholder =
@@ -1851,7 +1856,6 @@ export function initializeFinanceDashboard(): void {
       direct_crypto: directOpportunities[0]?.profitPct ?? null,
       bridge_4step: bridgeOpportunities[0]?.profitPct ?? null,
       direct_swap: directSwapOpportunities[0]?.profitPct ?? null,
-      arq_cbu: arqCbuOpportunities[0]?.profitPct ?? null,
       all: unifiedOpportunities[0]?.opp.profitPct ?? null,
     };
     for (const [mode, pill] of circuitPills.entries()) {
@@ -1985,20 +1989,6 @@ export function initializeFinanceDashboard(): void {
           null;
         return opp ? { circuitType: 'direct_swap', opp } : null;
       }
-      if (activeCircuit === 'arq_cbu') {
-        const opp =
-          (selectedOpportunityId
-            ? (arqCbuOpportunities.find(
-                (o) => o.id === selectedOpportunityId,
-              ) ??
-              allArqCbuOpportunities.find(
-                (o) => o.id === selectedOpportunityId,
-              ))
-            : null) ??
-          arqCbuOpportunities[0] ??
-          null;
-        return opp ? { circuitType: 'classic', opp } : null;
-      }
       if (selectedOpportunityId) {
         const inUnified = unifiedOpportunities.find(
           (item) => item.opp.id === selectedOpportunityId,
@@ -2033,11 +2023,9 @@ export function initializeFinanceDashboard(): void {
             ? copy.circuitEmptyBridge4
             : activeCircuit === 'direct_swap'
               ? copy.circuitEmptyDirectSwap
-              : activeCircuit === 'arq_cbu'
-                ? copy.circuitEmptyArqCbu
-                : isEn
-                  ? 'No opportunities available for the selected filters.'
-                  : 'No se encontraron oportunidades disponibles para la combinación seleccionada.',
+              : isEn
+                ? 'No opportunities available for the selected filters.'
+                : 'No se encontraron oportunidades disponibles para la combinación seleccionada.',
       );
       return;
     }
@@ -2051,9 +2039,7 @@ export function initializeFinanceDashboard(): void {
             ? bridgeOpportunities[0]?.id
             : activeCircuit === 'direct_swap'
               ? directSwapOpportunities[0]?.id
-              : activeCircuit === 'arq_cbu'
-                ? arqCbuOpportunities[0]?.id
-                : unifiedOpportunities[0]?.opp.id;
+              : unifiedOpportunities[0]?.opp.id;
     const isTopBest = Boolean(topId && activeItem.opp.id === topId);
 
     if (bestTitleEl) {
@@ -2070,11 +2056,9 @@ export function initializeFinanceDashboard(): void {
             ? copy.circuitBridge4Sub
             : activeCircuit === 'direct_swap'
               ? copy.circuitDirectSwapSub
-              : activeCircuit === 'arq_cbu'
-                ? copy.circuitArqCbuSub
-                : activeCircuit === 'all'
-                  ? copy.circuitAllSub
-                  : copy.bestSubTop;
+              : activeCircuit === 'all'
+                ? copy.circuitAllSub
+                : copy.bestSubTop;
     }
     if (backToBestBtn) {
       backToBestBtn.hidden = isTopBest || !topId;
@@ -2119,12 +2103,7 @@ export function initializeFinanceDashboard(): void {
                   circuitType: 'direct_swap',
                   opp,
                 }))
-              : activeCircuit === 'arq_cbu'
-                ? arqCbuOpportunities.map((opp) => ({
-                    circuitType: 'classic',
-                    opp,
-                  }))
-                : unifiedOpportunities;
+              : unifiedOpportunities;
 
     if (oppsCountEl) {
       oppsCountEl.textContent = `${listItems.length} ${
@@ -2153,11 +2132,9 @@ export function initializeFinanceDashboard(): void {
               ? copy.circuitEmptyBridge4
               : activeCircuit === 'direct_swap'
                 ? copy.circuitEmptyDirectSwap
-                : activeCircuit === 'arq_cbu'
-                  ? copy.circuitEmptyArqCbu
-                  : isEn
-                    ? 'No combinations match the current filters.'
-                    : 'No hay combinaciones que cumplan con los filtros actuales.',
+                : isEn
+                  ? 'No combinations match the current filters.'
+                  : 'No hay combinaciones que cumplan con los filtros actuales.',
         ),
       );
       oppsContainer!.appendChild(empty);
@@ -2244,11 +2221,8 @@ export function initializeFinanceDashboard(): void {
       const main = el('div', 'fin-circuit-main');
 
       if (activeCircuit === 'all') {
-        const isArqItem =
-          item.circuitType === 'classic' && isArqCbuOpportunity(item.opp);
-        const typeLabel = isArqItem
-          ? copy.circuitBadgeArqCbu
-          : item.circuitType === 'direct_crypto'
+        const typeLabel =
+          item.circuitType === 'direct_crypto'
             ? copy.circuitBadgeDirect
             : item.circuitType === 'bridge_4step'
               ? copy.circuitBadgeBridge4
@@ -2256,7 +2230,7 @@ export function initializeFinanceDashboard(): void {
                 ? copy.circuitBadgeDirectSwap
                 : copy.circuitBadgeClassic;
         const cBadge = el('span', 'fin-circuit-badge', typeLabel);
-        cBadge.dataset.circuit = isArqItem ? 'arq_cbu' : item.circuitType;
+        cBadge.dataset.circuit = item.circuitType;
         main.appendChild(cBadge);
       }
 
@@ -2886,8 +2860,6 @@ export function initializeFinanceDashboard(): void {
     if (!snapshot) {
       allComputedOpportunities = [];
       opportunities = [];
-      allArqCbuOpportunities = [];
-      arqCbuOpportunities = [];
       allDirectOpportunities = [];
       directOpportunities = [];
       allBridgeOpportunities = [];
@@ -2991,11 +2963,6 @@ export function initializeFinanceDashboard(): void {
     opportunities = prefs.onlyProfitable
       ? computed.filter((o) => o.netProfitArs > 0)
       : computed;
-
-    allArqCbuOpportunities = allComputedOpportunities.filter((o) =>
-      isArqCbuOpportunity(o),
-    );
-    arqCbuOpportunities = opportunities.filter((o) => isArqCbuOpportunity(o));
 
     allDirectOpportunities = computedDirect;
     directOpportunities = prefs.onlyProfitable

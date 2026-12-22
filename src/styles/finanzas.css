@@ -582,24 +582,15 @@
 
 /* Visualización del circuito en 2, 3 o 4 pasos */
 .fin-circuit-bar {
-  display: grid;
-  gap: 10px;
   min-width: 0;
   max-width: 100%;
 }
 
 .fin-arq-rate-bar {
+  margin-top: 12px;
   display: grid;
-  gap: 6px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid #fb718544;
-  background: #1a122280;
+  gap: 8px;
   min-width: 0;
-}
-
-.fin-arq-rate-bar[hidden] {
-  display: none;
 }
 
 .fin-arq-rate-controls {
@@ -608,12 +599,6 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-}
-
-.fin-arq-rate-label {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--text);
 }
 
 .fin-arq-rate-input-wrap {
@@ -721,12 +706,6 @@
   border-color: #c084fc66;
   background: #c084fc20;
   color: #f0abfc;
-}
-
-.fin-circuit-badge[data-circuit='arq_cbu'] {
-  border-color: #fb718566;
-  background: #f43f5e1f;
-  color: #fda4af;
 }
 
 .fin-route {
