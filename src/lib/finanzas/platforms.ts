@@ -283,14 +283,14 @@ const EXCHANGE_CATALOG: Record<string, Omit<ExchangeMeta, 'slug'>> = {
     arsWithdrawMethod: 'international',
   },
   dolarapp: {
-    name: 'ARQ (DolarApp)',
+    name: 'ARQ',
     url: 'https://arqfinance.com/',
     usdDepositMethod: 'international',
     arsWithdrawMethod: 'cvu_cbu',
     internalGroup: 'arq',
   },
   arq: {
-    name: 'ARQ (DolarApp)',
+    name: 'ARQ',
     url: 'https://arqfinance.com/',
     usdDepositMethod: 'international',
     arsWithdrawMethod: 'cvu_cbu',

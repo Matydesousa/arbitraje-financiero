@@ -1039,7 +1039,7 @@ test('logos de entidades: ninguna entidad curada queda sin logo HTTPS, incluye d
   // Entidad curada ARQ (DolarApp) con riel local ARS y logo oficial
   const dolarApp = catalogWithoutUpstream.find((e) => e.slug === 'dolarapp');
   expect(dolarApp).toBeDefined();
-  expect(dolarApp?.name).toBe('ARQ (DolarApp)');
+  expect(dolarApp?.name).toBe('ARQ');
   expect(dolarApp?.arcaReporting.scope).toBe('local_rail_50m');
   expect(dolarApp?.limits.monthly.status).toBe('documented');
   expect(dolarApp?.officialUrl).toBe('https://arqfinance.com/');

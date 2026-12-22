@@ -3613,7 +3613,7 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
     usdcUsd: [
       {
         slug: 'dolarapp',
-        name: 'ARQ (DolarApp)',
+        name: 'ARQ',
         ask: arqAskUsd,
         totalAsk: arqAskUsd,
         bid: 0,
@@ -3636,7 +3636,7 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
     usdcArs: [
       {
         slug: 'dolarapp',
-        name: 'ARQ (DolarApp)',
+        name: 'ARQ',
         ask: 1755.77,
         totalAsk: 1755.77,
         bid: 1751.76,
@@ -3706,7 +3706,12 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
   await expect(
     oppsBody.locator('.fin-circuit-badge[data-circuit="classic"]').first(),
   ).toHaveText('Oficial → Cripto');
-  await expect(oppsBody).toContainText('Estimado');
+  await expect(oppsBody.locator('.fin-circuit-main').first()).not.toContainText(
+    'Estimado',
+  );
+  await expect(oppsBody.locator('.fin-circuit-sub').first()).toContainText(
+    'Estimado',
+  );
   await expect(
     tabClassic.locator('[data-circuit-pill="classic"]'),
   ).toContainText('+1,33 %');
@@ -3716,7 +3721,8 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
   await tabClassic.click();
   await expect(tabClassic).toHaveAttribute('aria-selected', 'true');
   await expect(bestContainer).toContainText('Banco del Sol');
-  await expect(bestContainer).toContainText('ARQ (DolarApp)');
+  await expect(bestContainer).toContainText('ARQ');
+  await expect(bestContainer).not.toContainText('ARQ (DolarApp)');
   await expect(bestContainer).toContainText('Estimado');
   await expect(bestContainer).toContainText('1 USD ≈ 0,9487 USDs');
   await expect(bestContainer).toContainText('+1,33 %');
@@ -3728,6 +3734,12 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
   await expect(arqRateSummary).toContainText('Manual: 1 USD = 0,9456 USDs');
   await expect(bestContainer).toContainText('Manual');
   await expect(bestContainer).toContainText('1 USD = 0,9456 USDs');
+  await expect(oppsBody.locator('.fin-circuit-main').first()).not.toContainText(
+    'Manual',
+  );
+  await expect(oppsBody.locator('.fin-circuit-sub').first()).toContainText(
+    'Manual',
+  );
   // 1_000_000 / 1640 * 0.9456 * 1751.76 = 1_010_039.18 -> +1,00 %
   await expect(bestContainer).toContainText('+1,00 %');
 
@@ -3741,7 +3753,8 @@ test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en
   // 5. En Cotizaciones de mercado -> USDC / USD figura como CBU / Local + Estimado
   await page.locator('[data-market-tab="usdc-usd"]').click();
   const usdcUsdTable = page.locator('#fin-table-usdc-usd');
-  await expect(usdcUsdTable).toContainText('ARQ (DolarApp)');
+  await expect(usdcUsdTable).toContainText('ARQ');
+  await expect(usdcUsdTable).not.toContainText('ARQ (DolarApp)');
   await expect(usdcUsdTable).toContainText('CBU / Local');
   await expect(usdcUsdTable).toContainText('Estimado');
   await expect(usdcUsdTable).toContainText('1 USD ≈ 0,9487 USDs');

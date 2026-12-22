@@ -1964,7 +1964,7 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
   },
   {
     id: 'dolarapp',
-    name: 'ARQ (DolarApp)',
+    name: 'ARQ',
     kind: 'wallet',
     officialUrl: 'https://arqfinance.com/',
     sourceName: 'ARQ / DolarApp · Centro de Ayuda Oficial',

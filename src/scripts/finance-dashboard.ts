@@ -2235,6 +2235,7 @@ export function initializeFinanceDashboard(): void {
       }
 
       let subText = '';
+      let subBadge: HTMLElement | null = null;
       let costSubText = '';
 
       if (item.circuitType === 'classic') {
@@ -2253,9 +2254,9 @@ export function initializeFinanceDashboard(): void {
           createPlatformLink(opp.sellUsdt.name, opp.sellUsdt.url),
         );
         if (opp.isEstimated || opp.buyUsdt.isEstimated) {
-          main.appendChild(createBadge(copy.estimatedBadge, 'warning'));
+          subBadge = createBadge(copy.estimatedBadge, 'warning');
         } else if (isManualArqItem) {
-          main.appendChild(createBadge(copy.manualRateBadge, 'accent'));
+          subBadge = createBadge(copy.manualRateBadge, 'accent');
         }
         subText =
           opp.cryptoTransferType === 'onchain' &&
@@ -2360,7 +2361,12 @@ export function initializeFinanceDashboard(): void {
         costSubText = `${isEn ? 'Swap' : 'Swap'} ${formatArs(opp.swapFeeArs)}`;
       }
 
-      cell.append(main, el('div', 'fin-circuit-sub', subText));
+      const subEl = el('div', 'fin-circuit-sub');
+      if (subBadge) {
+        subEl.appendChild(subBadge);
+      }
+      subEl.appendChild(document.createTextNode(subText));
+      cell.append(main, subEl);
       th.appendChild(cell);
 
       const tdFinal = el('td', 'is-num', formatArs(item.opp.finalArs));
@@ -2831,7 +2837,7 @@ export function initializeFinanceDashboard(): void {
     const base = idx >= 0 ? cloned[idx] : arqArs;
     const overrideQuote: CryptoQuote = {
       slug: 'dolarapp',
-      name: base?.name ?? 'ARQ (DolarApp)',
+      name: base?.name ?? 'ARQ',
       ask: impliedUsdPerUsdc,
       totalAsk: impliedUsdPerUsdc,
       bid: 0,
