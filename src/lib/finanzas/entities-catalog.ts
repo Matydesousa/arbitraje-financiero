@@ -1973,13 +1973,13 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
     currencies: ['ARS', 'USD', 'USDC', 'USDT'],
     operations: ['crypto_trade', 'deposit_withdraw', 'transfers'],
     commissionsEs:
-      'Depósitos y retiros ARS locales $ 0; recepción cripto Polygon $ 0 y Tron/Ethereum 3 USDT/USDC; recepción USD cuenta EE. UU. 3 USDC; conversión USDC/ARS con tipo de cambio implícito en app; retiros ATM 1% (salvo plan bonificado).',
+      'Depósitos y retiros ARS locales $ 0; depósito CBU USD desde cuenta propia en Argentina con conversión variable a USDC en app; recepción cripto Polygon $ 0 y Tron/Ethereum 3 USDT/USDC; recepción USD cuenta EE. UU. 3 USDC; conversión USDC/ARS con tipo de cambio implícito en app; retiros ATM 1% (salvo plan bonificado).',
     commissionsEn:
-      'Local ARS deposits & withdrawals $ 0; crypto deposits Polygon $ 0 and Tron/Ethereum 3 USDT/USDC; US USD wire reception 3 USDC; USDC/ARS conversion via in-app FX quote; ATM withdrawals 1% (unless waived by plan).',
+      'Local ARS deposits & withdrawals $ 0; local Argentine CBU USD deposit from own account with variable in-app conversion to USDC; crypto deposits Polygon $ 0 and Tron/Ethereum 3 USDT/USDC; US USD wire reception 3 USDC; USDC/ARS conversion via in-app FX quote; ATM withdrawals 1% (unless waived by plan).',
     conditionsEs:
-      'Billetera de dólares digitales (USDC) con riel local ARS en Argentina (Garpa S.A. / ARQ) y cuenta receptora USD en EE. UU.',
+      'Billetera de dólares digitales (USDC) con riel local ARS y depósito CBU USD en Argentina (Garpa S.A. / ARQ), además de cuenta receptora USD en EE. UU.',
     conditionsEn:
-      'Digital dollar (USDC) wallet with local ARS rails in Argentina (Garpa S.A. / ARQ) and US USD receiving account.',
+      'Digital dollar (USDC) wallet with local ARS and CBU USD deposit rails in Argentina (Garpa S.A. / ARQ), plus US USD receiving account.',
     verificationEs:
       'DNI/documento oficial, selfie biométrica y respaldo de origen de fondos para ampliar límites.',
     verificationEn:
@@ -2004,16 +2004,16 @@ const CURATED_ENTITIES: CuratedEntitySeed[] = [
         '2,800 → 15,000 USDC',
       ),
       deposits: documentedField(
-        'Depósito ARS local ($ 0) desde cuenta propia; depósito cripto Polygon $ 0 y Tron/Ethereum 3 USDT/USDC; recepción USD EE. UU. 3 USDC.',
-        'Local ARS deposit ($ 0) from own account; crypto deposit Polygon $ 0 and Tron/Ethereum 3 USDT/USDC; US USD wire reception 3 USDC.',
+        'Depósito ARS local ($ 0) desde cuenta propia; depósito CBU USD local desde cuenta bancaria propia con mismo CUIT/CUIL (se acredita como USDC a cotización vigente al llegar, hasta 24 h); depósito cripto Polygon $ 0 y Tron/Ethereum 3 USDT/USDC; recepción USD EE. UU. 3 USDC.',
+        'Local ARS deposit ($ 0) from own account; local CBU USD deposit from own bank account with same CUIT/CUIL (credited as USDC at arrival FX rate, up to 24 h); crypto deposit Polygon $ 0 and Tron/Ethereum 3 USDT/USDC; US USD wire reception 3 USDC.',
       ),
       withdrawals: documentedField(
         'Retiro ARS local ($ 0) a CBU/CVU propio dentro del cupo mensual del nivel KYC; no permite retirar USD directo a CBU local argentino.',
         'Local ARS withdrawal ($ 0) to own CBU/CVU within monthly KYC quota; direct USD withdrawals to local Argentine CBU are not supported.',
       ),
       transfers: documentedField(
-        'Transferencias ARS sujetas al piso BCRA (15.000 UVAs/día) y cupo mensual de cuenta; sin riel CBU USD local.',
-        'ARS transfers subject to BCRA floor (15,000 UVAs/day) and monthly account cap; no local USD CBU rail.',
+        'Transferencias ARS sujetas al piso BCRA (15.000 UVAs/día) y cupo mensual de cuenta; admite depósito CBU USD propio (no retiro USD a CBU local).',
+        'ARS transfers subject to BCRA floor (15,000 UVAs/day) and monthly account cap; supports own CBU USD deposits (no USD withdrawal to local CBU).',
       ),
       conversions: documentedField(
         'Conversiones USDC/USDT ↔ ARS computan dentro del límite mensual KYC (N1: 2.800 / N2: 15.000 USDC/mes; ampliable con respaldo en N3).',

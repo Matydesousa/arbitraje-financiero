@@ -67,14 +67,18 @@ export const finanzasCopy = {
     circuitDirect: 'Solo Cripto',
     circuitBridge4: 'Oficial + Swap',
     circuitDirectSwap: 'Solo Cripto + Swap',
+    circuitArqCbu: 'ARQ CBU',
     circuitAll: 'Todas',
     circuitBadgeClassic: 'Oficial → Cripto',
     circuitBadgeDirect: 'Solo Cripto',
     circuitBadgeBridge4: 'Oficial + Swap',
     circuitBadgeDirectSwap: 'Solo Cripto + Swap',
+    circuitBadgeArqCbu: 'ARQ CBU',
     circuitDirectSub: 'Sin pasar por banco · ARS → Cripto → ARS',
     circuitBridge4Sub: 'Oficial → Cripto con swap USDT ↔ USDC incluido',
     circuitDirectSwapSub: 'Sin banco · ARS → Cripto → Swap USDT ↔ USDC → ARS',
+    circuitArqCbuSub:
+      'Oficial → CBU USD en ARQ → USDs → ARS (sin retiro cripto)',
     circuitAllSub: 'Comparativa de todos los circuitos activos',
     circuitEmptyDirect:
       'No hay vueltas directas cripto → cripto compatibles con los filtros actuales.',
@@ -82,6 +86,16 @@ export const finanzasCopy = {
       'No hay puentes de 4 pasos (USDT ↔ USDC) operables con los filtros actuales.',
     circuitEmptyDirectSwap:
       'No hay vueltas Solo Cripto + Swap operables con los filtros actuales.',
+    circuitEmptyArqCbu:
+      'No hay vueltas ARQ CBU USD operables con los filtros actuales.',
+    estimatedBadge: 'Estimado',
+    manualRateBadge: 'Manual',
+    arqRateBarLabel: 'Tasa ARQ CBU (1 USD → USDs)',
+    arqRatePlaceholderPrefix: 'Estimado:',
+    arqRateResetBtn: 'Usar estimado',
+    arqRateHintEstimated:
+      'Calculado vía MEP. Si ves otra tasa en tu app de ARQ, pegala acá para recalcular todos los bancos.',
+    arqRateHintManualPrefix: 'Usando tu tasa manual en todos los bancos → ARQ:',
     swapCostLabel: 'Red + swap',
     swapStepLabel: 'Swap',
     oppsTitle: 'Vueltas sugeridas',
@@ -473,14 +487,18 @@ export const finanzasCopy = {
     circuitDirect: 'Crypto Only',
     circuitBridge4: 'Official + Swap',
     circuitDirectSwap: 'Crypto + Swap',
+    circuitArqCbu: 'ARQ CBU',
     circuitAll: 'All',
     circuitBadgeClassic: 'Official → Crypto',
     circuitBadgeDirect: 'Crypto Only',
     circuitBadgeBridge4: 'Official + Swap',
     circuitBadgeDirectSwap: 'Crypto + Swap',
+    circuitBadgeArqCbu: 'ARQ CBU',
     circuitDirectSub: 'No bank needed · ARS → Crypto → ARS',
     circuitBridge4Sub: 'Official → Crypto including USDT ↔ USDC swap',
     circuitDirectSwapSub: 'No bank · ARS → Crypto → USDT ↔ USDC swap → ARS',
+    circuitArqCbuSub:
+      'Official USD → ARQ CBU USD → USDs → ARS (no crypto withdraw)',
     circuitAllSub: 'All active circuits ranked by net return',
     circuitEmptyDirect:
       'No direct crypto → crypto loops match the current filters.',
@@ -488,6 +506,16 @@ export const finanzasCopy = {
       'No operable 4-step (USDT ↔ USDC) bridge loops match the current filters.',
     circuitEmptyDirectSwap:
       'No operable Crypto + Swap loops match the current filters.',
+    circuitEmptyArqCbu:
+      'No operable ARQ CBU USD loops match the current filters.',
+    estimatedBadge: 'Estimated',
+    manualRateBadge: 'Manual',
+    arqRateBarLabel: 'ARQ CBU rate (1 USD → USDs)',
+    arqRatePlaceholderPrefix: 'Estimated:',
+    arqRateResetBtn: 'Use estimate',
+    arqRateHintEstimated:
+      'Estimated via MEP. If your ARQ app shows another rate, enter it here to recalculate all banks.',
+    arqRateHintManualPrefix: 'Using your manual rate for all banks → ARQ:',
     swapCostLabel: 'Network + swap',
     swapStepLabel: 'Swap',
     oppsTitle: 'Suggested loops',

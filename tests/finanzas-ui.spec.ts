@@ -3585,3 +3585,170 @@ test('circuitos multi-vuelta en Mercado: Con Dólar, Directas 24/7, Puente 4 pas
     }
   }
 });
+
+test('modalidad ARQ CBU USD: pestaña dedicada, badge Estimado, ajuste manual en vivo, Todas y responsive', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  const nowSec = Math.floor(Date.parse('2026-12-22T10:35:00.000Z') / 1000);
+  const base = createMockSnapshot();
+  const arqAskUsd = 1751.76 / 1661.83; // ~1.0541 (1 USD ≈ 0,9487 USDs)
+
+  const snapshot: MarketSnapshot = {
+    ...base,
+    officialUsd: [
+      {
+        ...base.officialUsd[0],
+        slug: 'banco-del-sol',
+        name: 'Banco del Sol',
+        ask: 1640,
+        is24x7: true,
+        marketStatus: 'open',
+        isStale: false,
+      },
+    ],
+    usdtUsd: [],
+    usdtArs: [],
+    usdcUsd: [
+      {
+        slug: 'dolarapp',
+        name: 'ARQ (DolarApp)',
+        ask: arqAskUsd,
+        totalAsk: arqAskUsd,
+        bid: 0,
+        totalBid: 0,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://arqfinance.com/',
+        isEstimated: true,
+        estimatedRateNoteEs:
+          'Estimado vía MEP (~1 USD = 0,9487 USDs) — confirmar en app ARQ antes de transferir',
+        estimatedRateNoteEn:
+          'Estimated via MEP (~1 USD = 0.9487 USDs) — confirm in ARQ app before transferring',
+      },
+    ],
+    usdcArs: [
+      {
+        slug: 'dolarapp',
+        name: 'ARQ (DolarApp)',
+        ask: 1755.77,
+        totalAsk: 1755.77,
+        bid: 1751.76,
+        totalBid: 1751.76,
+        time: nowSec - 10,
+        ageSeconds: 10,
+        isStale: false,
+        isAging: false,
+        hasLiquidity: true,
+        usdDepositMethod: 'cbu_ar',
+        arsWithdrawMethod: 'cvu_cbu',
+        url: 'https://arqfinance.com/',
+      },
+    ],
+    usdtFees: {},
+    usdcFees: {
+      dolarapp: {
+        POLYGON: {
+          withdraw: null,
+          depositFee: 0,
+          withdrawEnabled: false,
+          depositEnabled: true,
+          verified: true,
+          source: 'official_docs',
+          time: nowSec,
+        },
+      },
+    },
+  };
+
+  await page.route('**/api/finanzas/snapshot*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(snapshot),
+    }),
+  );
+  await page.route('**/api/finanzas/entities*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockEntities()),
+    }),
+  );
+  await page.route('**/api/finanzas/history*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(createMockHistory()),
+    }),
+  );
+
+  await page.goto('/finanzas');
+
+  const tabAll = page.locator('#fin-circuit-tab-all');
+  const tabArq = page.locator('#fin-circuit-tab-arq-cbu');
+  const arqRateBar = page.locator('#fin-arq-rate-bar');
+  const arqRateInput = page.locator('#fin-arq-cbu-rate');
+  const arqRateReset = page.locator('#fin-arq-cbu-rate-reset');
+  const bestContainer = page.locator('#fin-best-container');
+  const oppsBody = page.locator('#fin-opps-container tbody');
+
+  // 1. En Todas aparece el badge ARQ CBU + Estimado y el tab ARQ CBU tiene pill %
+  await expect(tabAll).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    oppsBody.locator('.fin-circuit-badge[data-circuit="arq_cbu"]').first(),
+  ).toHaveText('ARQ CBU');
+  await expect(oppsBody).toContainText('Estimado');
+  await expect(tabArq.locator('[data-circuit-pill="arq_cbu"]')).toContainText(
+    '+1,33 %',
+  );
+  await expect(arqRateBar).toBeHidden();
+
+  // 2. Pestaña ARQ CBU muestra barra de ajuste manual y detalle con Estimado
+  await tabArq.click();
+  await expect(tabArq).toHaveAttribute('aria-selected', 'true');
+  await expect(arqRateBar).toBeVisible();
+  await expect(bestContainer).toContainText('Banco del Sol');
+  await expect(bestContainer).toContainText('ARQ (DolarApp)');
+  await expect(bestContainer).toContainText('Estimado');
+  await expect(bestContainer).toContainText('1 USD ≈ 0,9487 USDs');
+  await expect(bestContainer).toContainText('+1,33 %');
+
+  // 3. Ingresar tasa manual 0,9456 cambia badge a Manual y recalcula todos los bancos -> ARQ
+  await arqRateInput.fill('0,9456');
+  await expect(arqRateReset).toBeVisible();
+  await expect(bestContainer).toContainText('Manual');
+  await expect(bestContainer).toContainText('1 USD = 0,9456 USDs');
+  // 1_000_000 / 1640 * 0.9456 * 1751.76 = 1_010_039.18 -> +1,00 %
+  await expect(bestContainer).toContainText('+1,00 %');
+
+  // 4. Reset vuelve a Estimado (+1,33 %)
+  await arqRateReset.click();
+  await expect(arqRateReset).toBeHidden();
+  await expect(bestContainer).toContainText('Estimado');
+  await expect(bestContainer).toContainText('+1,33 %');
+
+  // 5. En Cotizaciones de mercado -> USDC / USD figura como CBU / Local + Estimado
+  await page.locator('[data-market-tab="usdc-usd"]').click();
+  const usdcUsdTable = page.locator('#fin-table-usdc-usd');
+  await expect(usdcUsdTable).toContainText('ARQ (DolarApp)');
+  await expect(usdcUsdTable).toContainText('CBU / Local');
+  await expect(usdcUsdTable).toContainText('Estimado');
+  await expect(usdcUsdTable).toContainText('1 USD ≈ 0,9487 USDs');
+
+  // 6. Cero desbordamiento horizontal en 320px/390px/768px/1440px
+  await arqRateInput.fill('0,9456');
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `overflow ARQ CBU en ${width}px`,
+    ).toBeLessThanOrEqual(width);
+  }
+});

@@ -3,6 +3,7 @@ import { loadPreferences, savePreferences } from '../lib/preferences';
 import {
   applyNetworkOverrideToOpportunity,
   computeArbitrageOpportunities,
+  isArqCbuOpportunity,
   sortCryptoQuotes,
   sortOfficialUsdQuotes,
 } from '../lib/finanzas/arbitrage';
@@ -193,6 +194,14 @@ export function initializeFinanceDashboard(): void {
   const circuitTabs = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-circuit-tab]'),
   );
+  const arqRateBarEl = document.getElementById('fin-arq-rate-bar');
+  const arqRateInput = document.getElementById(
+    'fin-arq-cbu-rate',
+  ) as HTMLInputElement | null;
+  const arqRateResetBtn = document.getElementById(
+    'fin-arq-cbu-rate-reset',
+  ) as HTMLButtonElement | null;
+  const arqRateHintEl = document.getElementById('fin-arq-rate-hint');
   const circuitPills = new Map<ArbitrageCircuitMode, HTMLElement>();
   for (const pill of document.querySelectorAll<HTMLElement>(
     '[data-circuit-pill]',
@@ -278,6 +287,9 @@ export function initializeFinanceDashboard(): void {
   let activeCircuit: ArbitrageCircuitMode = 'all';
   let allComputedOpportunities: ArbitrageOpportunity[] = [];
   let opportunities: ArbitrageOpportunity[] = [];
+  let allArqCbuOpportunities: ArbitrageOpportunity[] = [];
+  let arqCbuOpportunities: ArbitrageOpportunity[] = [];
+  let arqManualUsdToUsds: number | null = null;
   let allDirectOpportunities: DirectCryptoOpportunity[] = [];
   let directOpportunities: DirectCryptoOpportunity[] = [];
   let allBridgeOpportunities: Bridge4StepOpportunity[] = [];
@@ -890,6 +902,13 @@ export function initializeFinanceDashboard(): void {
     const step2 = el('article', 'fin-step');
     const step2Title = el('div', 'fin-step-title');
     step2Title.append(createPlatformLink(opp.buyUsdt.name, opp.buyUsdt.url));
+    const isManualArqLeg =
+      arqManualUsdToUsds !== null && isArqCbuOpportunity(opp);
+    if (opp.buyUsdt.isEstimated) {
+      step2Title.appendChild(createBadge(copy.estimatedBadge, 'warning'));
+    } else if (isManualArqLeg) {
+      step2Title.appendChild(createBadge(copy.manualRateBadge, 'accent'));
+    }
     if (opp.buyUsdt.quoteTier === 'subscription') {
       step2Title.appendChild(
         createBadge(
@@ -908,11 +927,16 @@ export function initializeFinanceDashboard(): void {
       opp.buyUsdt.ask > 0 && opp.buyUsdt.totalAsk > opp.buyUsdt.ask
         ? ((opp.buyUsdt.totalAsk - opp.buyUsdt.ask) / opp.buyUsdt.ask) * 100
         : 0;
-    const step2Detail = `US$ ${opp.buyUsdt.totalAsk.toFixed(4)} / ${coin}${
+    const baseStep2Detail = `US$ ${opp.buyUsdt.totalAsk.toFixed(4)} / ${coin}${
       buyFeePct >= 0.01
         ? ` · ${copy.stepIncludedFeePrefix} ${formatPct(buyFeePct, false)} ${copy.stepIncludedFeeSuffix}`
         : ''
     }`;
+    const step2Detail = opp.buyUsdt.isEstimated
+      ? `1 USD ≈ ${(1 / opp.buyUsdt.totalAsk).toFixed(4).replace('.', ',')} USDs · ${baseStep2Detail}`
+      : isManualArqLeg
+        ? `1 USD = ${arqManualUsdToUsds!.toFixed(4).replace('.', ',')} USDs · ${baseStep2Detail}`
+        : baseStep2Detail;
     step2.append(
       el('span', 'fin-step-eyebrow', `2 · USD → ${coin}`),
       step2Title,
@@ -1789,12 +1813,45 @@ export function initializeFinanceDashboard(): void {
     }
   }
 
+  function syncArqRateBarUi() {
+    if (!arqRateBarEl) return;
+    arqRateBarEl.hidden =
+      activeCircuit !== 'arq_cbu' && arqManualUsdToUsds === null;
+    if (arqRateResetBtn) {
+      arqRateResetBtn.hidden = arqManualUsdToUsds === null;
+    }
+
+    const baseArq = snapshot?.usdcUsd?.find(
+      (q) => q.slug.toLowerCase() === 'dolarapp' && q.totalAsk > 0,
+    );
+    const estUsdToUsds = baseArq ? 1 / baseArq.totalAsk : null;
+
+    if (arqRateInput) {
+      arqRateInput.placeholder =
+        estUsdToUsds !== null
+          ? `${copy.arqRatePlaceholderPrefix} ${estUsdToUsds.toFixed(4).replace('.', ',')}`
+          : '0,9484';
+    }
+    if (arqRateHintEl) {
+      if (arqManualUsdToUsds !== null) {
+        const rateStr = arqManualUsdToUsds.toFixed(4).replace('.', ',');
+        arqRateHintEl.textContent = `${copy.arqRateHintManualPrefix} 1 USD = ${rateStr} USDs (${formatUsd(1 / arqManualUsdToUsds, 4)} / USDC).`;
+      } else if (estUsdToUsds !== null) {
+        const estStr = estUsdToUsds.toFixed(4).replace('.', ',');
+        arqRateHintEl.textContent = `${copy.arqRateHintEstimated} (${copy.arqRatePlaceholderPrefix} 1 USD ≈ ${estStr} USDs)`;
+      } else {
+        arqRateHintEl.textContent = copy.arqRateHintEstimated;
+      }
+    }
+  }
+
   function updateCircuitTabPills() {
     const bestByMode: Record<ArbitrageCircuitMode, number | null> = {
       classic: opportunities[0]?.profitPct ?? null,
       direct_crypto: directOpportunities[0]?.profitPct ?? null,
       bridge_4step: bridgeOpportunities[0]?.profitPct ?? null,
       direct_swap: directSwapOpportunities[0]?.profitPct ?? null,
+      arq_cbu: arqCbuOpportunities[0]?.profitPct ?? null,
       all: unifiedOpportunities[0]?.opp.profitPct ?? null,
     };
     for (const [mode, pill] of circuitPills.entries()) {
@@ -1823,6 +1880,7 @@ export function initializeFinanceDashboard(): void {
         if (focusTab) tab.focus();
       }
     }
+    syncArqRateBarUi();
     renderBestOpportunity();
     renderOpportunitiesTable();
   }
@@ -1927,6 +1985,20 @@ export function initializeFinanceDashboard(): void {
           null;
         return opp ? { circuitType: 'direct_swap', opp } : null;
       }
+      if (activeCircuit === 'arq_cbu') {
+        const opp =
+          (selectedOpportunityId
+            ? (arqCbuOpportunities.find(
+                (o) => o.id === selectedOpportunityId,
+              ) ??
+              allArqCbuOpportunities.find(
+                (o) => o.id === selectedOpportunityId,
+              ))
+            : null) ??
+          arqCbuOpportunities[0] ??
+          null;
+        return opp ? { circuitType: 'classic', opp } : null;
+      }
       if (selectedOpportunityId) {
         const inUnified = unifiedOpportunities.find(
           (item) => item.opp.id === selectedOpportunityId,
@@ -1961,9 +2033,11 @@ export function initializeFinanceDashboard(): void {
             ? copy.circuitEmptyBridge4
             : activeCircuit === 'direct_swap'
               ? copy.circuitEmptyDirectSwap
-              : isEn
-                ? 'No opportunities available for the selected filters.'
-                : 'No se encontraron oportunidades disponibles para la combinación seleccionada.',
+              : activeCircuit === 'arq_cbu'
+                ? copy.circuitEmptyArqCbu
+                : isEn
+                  ? 'No opportunities available for the selected filters.'
+                  : 'No se encontraron oportunidades disponibles para la combinación seleccionada.',
       );
       return;
     }
@@ -1977,7 +2051,9 @@ export function initializeFinanceDashboard(): void {
             ? bridgeOpportunities[0]?.id
             : activeCircuit === 'direct_swap'
               ? directSwapOpportunities[0]?.id
-              : unifiedOpportunities[0]?.opp.id;
+              : activeCircuit === 'arq_cbu'
+                ? arqCbuOpportunities[0]?.id
+                : unifiedOpportunities[0]?.opp.id;
     const isTopBest = Boolean(topId && activeItem.opp.id === topId);
 
     if (bestTitleEl) {
@@ -1994,9 +2070,11 @@ export function initializeFinanceDashboard(): void {
             ? copy.circuitBridge4Sub
             : activeCircuit === 'direct_swap'
               ? copy.circuitDirectSwapSub
-              : activeCircuit === 'all'
-                ? copy.circuitAllSub
-                : copy.bestSubTop;
+              : activeCircuit === 'arq_cbu'
+                ? copy.circuitArqCbuSub
+                : activeCircuit === 'all'
+                  ? copy.circuitAllSub
+                  : copy.bestSubTop;
     }
     if (backToBestBtn) {
       backToBestBtn.hidden = isTopBest || !topId;
@@ -2041,7 +2119,12 @@ export function initializeFinanceDashboard(): void {
                   circuitType: 'direct_swap',
                   opp,
                 }))
-              : unifiedOpportunities;
+              : activeCircuit === 'arq_cbu'
+                ? arqCbuOpportunities.map((opp) => ({
+                    circuitType: 'classic',
+                    opp,
+                  }))
+                : unifiedOpportunities;
 
     if (oppsCountEl) {
       oppsCountEl.textContent = `${listItems.length} ${
@@ -2070,9 +2153,11 @@ export function initializeFinanceDashboard(): void {
               ? copy.circuitEmptyBridge4
               : activeCircuit === 'direct_swap'
                 ? copy.circuitEmptyDirectSwap
-                : isEn
-                  ? 'No combinations match the current filters.'
-                  : 'No hay combinaciones que cumplan con los filtros actuales.',
+                : activeCircuit === 'arq_cbu'
+                  ? copy.circuitEmptyArqCbu
+                  : isEn
+                    ? 'No combinations match the current filters.'
+                    : 'No hay combinaciones que cumplan con los filtros actuales.',
         ),
       );
       oppsContainer!.appendChild(empty);
@@ -2159,8 +2244,11 @@ export function initializeFinanceDashboard(): void {
       const main = el('div', 'fin-circuit-main');
 
       if (activeCircuit === 'all') {
-        const typeLabel =
-          item.circuitType === 'direct_crypto'
+        const isArqItem =
+          item.circuitType === 'classic' && isArqCbuOpportunity(item.opp);
+        const typeLabel = isArqItem
+          ? copy.circuitBadgeArqCbu
+          : item.circuitType === 'direct_crypto'
             ? copy.circuitBadgeDirect
             : item.circuitType === 'bridge_4step'
               ? copy.circuitBadgeBridge4
@@ -2168,7 +2256,7 @@ export function initializeFinanceDashboard(): void {
                 ? copy.circuitBadgeDirectSwap
                 : copy.circuitBadgeClassic;
         const cBadge = el('span', 'fin-circuit-badge', typeLabel);
-        cBadge.dataset.circuit = item.circuitType;
+        cBadge.dataset.circuit = isArqItem ? 'arq_cbu' : item.circuitType;
         main.appendChild(cBadge);
       }
 
@@ -2180,6 +2268,8 @@ export function initializeFinanceDashboard(): void {
         const coin: StablecoinSymbol = opp.stablecoin ?? 'USDT';
         const coinTag = el('span', 'fin-coin-badge', coin);
         coinTag.dataset.coin = coin;
+        const isManualArqItem =
+          arqManualUsdToUsds !== null && isArqCbuOpportunity(opp);
         main.append(
           coinTag,
           createPlatformLink(opp.bank.name, opp.bank.url),
@@ -2188,11 +2278,24 @@ export function initializeFinanceDashboard(): void {
           document.createTextNode(' → '),
           createPlatformLink(opp.sellUsdt.name, opp.sellUsdt.url),
         );
+        if (opp.isEstimated || opp.buyUsdt.isEstimated) {
+          main.appendChild(createBadge(copy.estimatedBadge, 'warning'));
+        } else if (isManualArqItem) {
+          main.appendChild(createBadge(copy.manualRateBadge, 'accent'));
+        }
         subText =
           opp.cryptoTransferType === 'onchain' &&
           opp.availableNetworks.length > 1
             ? `${describeCryptoTransfer(opp, isEn)} · ${opp.availableNetworks.length} ${copy.networksCountSuffix}`
             : describeCryptoTransfer(opp, isEn);
+        if (
+          (opp.isEstimated || opp.buyUsdt.isEstimated) &&
+          opp.buyUsdt.totalAsk > 0
+        ) {
+          subText = `${subText} · 1 USD ≈ ${(1 / opp.buyUsdt.totalAsk).toFixed(4).replace('.', ',')} USDs`;
+        } else if (isManualArqItem) {
+          subText = `${subText} · 1 USD = ${arqManualUsdToUsds!.toFixed(4).replace('.', ',')} USDs`;
+        }
         if (opp.cryptoTransferType === 'onchain') {
           costSubText = `${formatStablecoin(opp.totalTransferFeeUsdt, coin, 2)} · ${formatPct(opp.transferFeePctOfCapital, false)}`;
         }
@@ -2570,6 +2673,15 @@ export function initializeFinanceDashboard(): void {
       th.scope = 'row';
       const nameLine = el('div', 'fin-quote-name-line');
       nameLine.appendChild(createPlatformLink(q.name, q.url));
+      if (market === 'usd' && q.isEstimated) {
+        nameLine.appendChild(createBadge(copy.estimatedBadge, 'warning'));
+      } else if (
+        market === 'usd' &&
+        arqManualUsdToUsds !== null &&
+        q.slug.toLowerCase() === 'dolarapp'
+      ) {
+        nameLine.appendChild(createBadge(copy.manualRateBadge, 'accent'));
+      }
       if (q.quoteTier === 'subscription') {
         nameLine.appendChild(
           createBadge(
@@ -2594,8 +2706,32 @@ export function initializeFinanceDashboard(): void {
       const primary = market === 'usd' ? q.totalAsk : q.totalBid;
       const counter = market === 'usd' ? q.totalBid : q.totalAsk;
 
-      const tdPrimary = el('td', 'is-num', formatVal(primary));
+      const tdPrimary = document.createElement('td');
+      tdPrimary.className = 'is-num';
       tdPrimary.dataset.label = cols[1];
+      tdPrimary.appendChild(document.createTextNode(formatVal(primary)));
+      if (market === 'usd' && q.totalAsk > 0) {
+        if (q.isEstimated) {
+          tdPrimary.appendChild(
+            el(
+              'div',
+              'fin-table-cost-sub',
+              `1 USD ≈ ${(1 / q.totalAsk).toFixed(4).replace('.', ',')} USDs`,
+            ),
+          );
+        } else if (
+          arqManualUsdToUsds !== null &&
+          q.slug.toLowerCase() === 'dolarapp'
+        ) {
+          tdPrimary.appendChild(
+            el(
+              'div',
+              'fin-table-cost-sub',
+              `1 USD = ${arqManualUsdToUsds.toFixed(4).replace('.', ',')} USDs`,
+            ),
+          );
+        }
+      }
 
       const tdCounter = el('td', 'is-num', formatVal(counter));
       tdCounter.dataset.label = cols[2];
@@ -2685,7 +2821,7 @@ export function initializeFinanceDashboard(): void {
       renderCryptoTable(
         tableUsdcUsdEl,
         sortCryptoQuotes(
-          snapshot.usdcUsd ?? [],
+          getEffectiveUsdcUsd(snapshot.usdcUsd ?? []),
           'usd',
           false,
           prefs.enabledPlans,
@@ -2709,10 +2845,49 @@ export function initializeFinanceDashboard(): void {
     }
   }
 
+  function getEffectiveUsdcUsd(baseQuotes: CryptoQuote[]): CryptoQuote[] {
+    if (arqManualUsdToUsds === null) return baseQuotes;
+    const rate = arqManualUsdToUsds;
+    const impliedUsdPerUsdc = 1 / rate;
+    const cloned = baseQuotes.map((q) => ({ ...q }));
+    const idx = cloned.findIndex((q) => q.slug.toLowerCase() === 'dolarapp');
+    const arqArs = snapshot?.usdcArs?.find(
+      (q) => q.slug.toLowerCase() === 'dolarapp',
+    );
+    const base = idx >= 0 ? cloned[idx] : arqArs;
+    const overrideQuote: CryptoQuote = {
+      slug: 'dolarapp',
+      name: base?.name ?? 'ARQ (DolarApp)',
+      ask: impliedUsdPerUsdc,
+      totalAsk: impliedUsdPerUsdc,
+      bid: 0,
+      totalBid: 0,
+      time: base?.time ?? Math.floor(Date.now() / 1000),
+      ageSeconds: base?.ageSeconds ?? 0,
+      isStale: false,
+      isAging: false,
+      hasLiquidity: true,
+      usdDepositMethod: 'cbu_ar',
+      arsWithdrawMethod: 'cvu_cbu',
+      url: base?.url ?? 'https://arqfinance.com/',
+      isEstimated: false,
+      estimatedRateNoteEs: null,
+      estimatedRateNoteEn: null,
+    };
+    if (idx >= 0) {
+      cloned[idx] = overrideQuote;
+    } else {
+      cloned.push(overrideQuote);
+    }
+    return cloned;
+  }
+
   function recomputeAndRender() {
     if (!snapshot) {
       allComputedOpportunities = [];
       opportunities = [];
+      allArqCbuOpportunities = [];
+      arqCbuOpportunities = [];
       allDirectOpportunities = [];
       directOpportunities = [];
       allBridgeOpportunities = [];
@@ -2720,11 +2895,14 @@ export function initializeFinanceDashboard(): void {
       allDirectSwapOpportunities = [];
       directSwapOpportunities = [];
       unifiedOpportunities = [];
+      syncArqRateBarUi();
       updateCircuitTabPills();
       renderBestOpportunity();
       renderOpportunitiesTable();
       return;
     }
+
+    const effectiveUsdcUsd = getEffectiveUsdcUsd(snapshot.usdcUsd ?? []);
 
     const commonOpts = {
       capitalArs: prefs.capitalArs,
@@ -2748,7 +2926,7 @@ export function initializeFinanceDashboard(): void {
       usdtUsd: snapshot.usdtUsd,
       usdtArs: snapshot.usdtArs,
       usdtFees: snapshot.usdtFees,
-      usdcUsd: snapshot.usdcUsd,
+      usdcUsd: effectiveUsdcUsd,
       usdcArs: snapshot.usdcArs,
       usdcFees: snapshot.usdcFees,
       options: commonOpts,
@@ -2793,7 +2971,7 @@ export function initializeFinanceDashboard(): void {
       usdtUsd: snapshot.usdtUsd,
       usdtArs: snapshot.usdtArs,
       usdtFees: snapshot.usdtFees,
-      usdcUsd: snapshot.usdcUsd,
+      usdcUsd: effectiveUsdcUsd,
       usdcArs: snapshot.usdcArs,
       usdcFees: snapshot.usdcFees,
       stablecoinSwap: snapshot.stablecoinSwap,
@@ -2813,6 +2991,11 @@ export function initializeFinanceDashboard(): void {
     opportunities = prefs.onlyProfitable
       ? computed.filter((o) => o.netProfitArs > 0)
       : computed;
+
+    allArqCbuOpportunities = allComputedOpportunities.filter((o) =>
+      isArqCbuOpportunity(o),
+    );
+    arqCbuOpportunities = opportunities.filter((o) => isArqCbuOpportunity(o));
 
     allDirectOpportunities = computedDirect;
     directOpportunities = prefs.onlyProfitable
@@ -2847,6 +3030,7 @@ export function initializeFinanceDashboard(): void {
       selectedOpportunityId = null;
     }
 
+    syncArqRateBarUi();
     updateCircuitTabPills();
     renderBestOpportunity();
     renderOpportunitiesTable();
@@ -3345,6 +3529,28 @@ export function initializeFinanceDashboard(): void {
     }
     renderQuickCalc(false);
   }
+
+  arqRateInput?.addEventListener('input', () => {
+    const raw = arqRateInput.value.trim();
+    if (!raw) {
+      arqManualUsdToUsds = null;
+    } else {
+      const parsed = parseDecimalInput(raw, { singleSepAsDecimal: true });
+      arqManualUsdToUsds =
+        parsed !== null && parsed >= 0.5 && parsed <= 1.5 ? parsed : null;
+    }
+    syncArqRateBarUi();
+    renderMarketTables();
+    recomputeAndRender();
+  });
+
+  arqRateResetBtn?.addEventListener('click', () => {
+    arqManualUsdToUsds = null;
+    if (arqRateInput) arqRateInput.value = '';
+    syncArqRateBarUi();
+    renderMarketTables();
+    recomputeAndRender();
+  });
 
   for (const button of calcModeButtons) {
     button.addEventListener('click', () => {

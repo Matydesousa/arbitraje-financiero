@@ -5,6 +5,7 @@ import {
   computeArbitrageOpportunities,
   evaluateBuenosAiresMarketStatus,
   evaluateSingleArbitrageRoute,
+  isArqCbuOpportunity,
   isOfficialUsdQuoteStale,
   resolveCryptoTransfer,
   sortCryptoQuotes,
@@ -67,9 +68,11 @@ import {
   parseRipioTradeTickers,
 } from '../src/lib/finanzas/market-enrichment';
 import {
+  applyArqCbuUsdEstimatedEnrichment,
   applyArqDualStablecoinEnrichment,
   applyBinanceP2pArsSanitization,
   applyLocalArP2pUsdSanitization,
+  extractReferenceMepBid,
   parseBinanceP2pLocalArsPrice,
   parseBinanceP2pLocalUsdPrice,
   parseBybitP2pLocalArsPrice,
@@ -85,6 +88,7 @@ import {
   buildGreenApiSendMessageUrl,
   computeProfitTier,
   evaluateSubscriberAlert,
+  formatWhatsappAlertMessage,
   haveAlertEvaluationRulesChanged,
   isCallMeBotResponseOk,
   isGreenApiResponseOk,
@@ -5274,4 +5278,125 @@ test('CallMeBot opcional junto a Green-API: validadores, alta simultánea y desp
   expect(dispatch.sent).toBe(2);
   expect(calls.some((c) => c.url.includes('7107.api.greenapi.com'))).toBe(true);
   expect(calls.some((c) => c.url.includes('api.callmebot.com'))).toBe(true);
+});
+
+test('ARQ CBU USD estimado: extracción MEP, enriquecimiento usdcUsd, vuelta operable y alerta marcada como Estimado', () => {
+  const nowSec = Math.floor(Date.parse('2026-12-22T10:35:00.000Z') / 1000);
+
+  // 1. extractReferenceMepBid prioriza fiwind-mep vigente y cae a mediana si no está
+  const rawWithFiwind = [
+    { slug: 'banco-del-sol', usdType: 'Oficial', bid: 1595, stale: false },
+    { slug: 'cocos', usdType: 'MEP', bid: 1657.26, stale: false },
+    { slug: 'fiwind-mep', usdType: 'MEP', bid: 1661.83, stale: false },
+    { slug: 'uala-mep', usdType: 'MEP', bid: 1651.09, stale: false },
+    { slug: 'stale-mep', usdType: 'MEP', bid: 1999, stale: true },
+  ];
+  expect(extractReferenceMepBid(rawWithFiwind)).toBe(1661.83);
+
+  const rawWithoutFiwind = [
+    { slug: 'cocos', usdType: 'MEP', bid: 1657.26, stale: false },
+    { slug: 'nexo', usdType: 'MEP', bid: 1655.59, stale: false },
+    { slug: 'uala-mep', usdType: 'MEP', bid: 1651.09, stale: false },
+  ];
+  expect(extractReferenceMepBid(rawWithoutFiwind)).toBe(1655.59);
+  expect(
+    extractReferenceMepBid([{ slug: 'bna', usdType: 'Oficial', bid: 1600 }]),
+  ).toBeNull();
+
+  // 2. applyArqCbuUsdEstimatedEnrichment calcula totalAsk = arqBid / mepBid (~1.0541)
+  const arqUsdcArs = makeCrypto({
+    slug: 'dolarapp',
+    name: 'ARQ (DolarApp)',
+    totalBid: 1751.76,
+    time: nowSec - 10,
+    arsWithdrawMethod: 'cvu_cbu',
+    url: 'https://arqfinance.com/',
+  });
+  const fiwindUsd = makeCrypto({
+    slug: 'fiwind',
+    name: 'Fiwind',
+    totalAsk: 1.059,
+    time: nowSec - 10,
+    usdDepositMethod: 'cbu_ar',
+  });
+  const enrichedUsd = applyArqCbuUsdEstimatedEnrichment({
+    usdcUsd: [fiwindUsd],
+    usdcArs: [arqUsdcArs],
+    mepBidArs: 1661.83,
+  });
+  const estArq = enrichedUsd.find((q) => q.slug === 'dolarapp');
+  expect(estArq).toBeDefined();
+  expect(estArq?.isEstimated).toBe(true);
+  expect(estArq?.usdDepositMethod).toBe('cbu_ar');
+  expect(estArq?.totalAsk).toBeCloseTo(1751.76 / 1661.83, 5);
+  expect(estArq?.estimatedRateNoteEs).toContain('0,9487');
+  expect(estArq?.estimatedRateNoteEs).toContain('confirmar en app ARQ');
+
+  // No sobrescribe una cotización real (no estimada) vigente de dolarapp
+  const realArq = makeCrypto({
+    slug: 'dolarapp',
+    name: 'ARQ (DolarApp)',
+    totalAsk: 1.0544,
+    time: nowSec - 5,
+    usdDepositMethod: 'cbu_ar',
+  });
+  const preservedUsd = applyArqCbuUsdEstimatedEnrichment({
+    usdcUsd: [realArq],
+    usdcArs: [arqUsdcArs],
+    mepBidArs: 1661.83,
+  });
+  expect(preservedUsd.find((q) => q.slug === 'dolarapp')?.totalAsk).toBe(
+    1.0544,
+  );
+  expect(
+    preservedUsd.find((q) => q.slug === 'dolarapp')?.isEstimated,
+  ).toBeUndefined();
+
+  // 3. Vuelta completa Banco del Sol -> ARQ (CBU USD) -> ARQ es operable, sin comisión y marcada como estimada
+  const bancoDelSol = makeBank({
+    slug: 'banco-del-sol',
+    name: 'Banco del Sol',
+    ask: 1640,
+    marketStatus: 'open',
+  });
+  const usdcFees = mergeUsdtFeesSources({
+    criptoya: {},
+    includeVerifiedDocs: true,
+    coin: 'USDC',
+  });
+  const opps = computeArbitrageOpportunities({
+    officialUsd: [bancoDelSol],
+    usdtUsd: [],
+    usdtArs: [],
+    usdtFees: {},
+    usdcUsd: enrichedUsd,
+    usdcArs: [arqUsdcArs],
+    usdcFees,
+    options: {
+      capitalArs: 1_000_000,
+      includeP2p: false,
+      onlyOperableNow: true,
+    },
+  });
+  const arqOpp = opps.find((o) => isArqCbuOpportunity(o));
+  expect(arqOpp).toBeDefined();
+  expect(arqOpp?.isOperable).toBe(true);
+  expect(arqOpp?.isEstimated).toBe(true);
+  expect(arqOpp?.cryptoTransferType).toBe('same_platform');
+  expect(arqOpp?.totalTransferFeeUsdt).toBe(0);
+  expect(arqOpp?.profitPct).toBeCloseTo((1661.83 / 1640 - 1) * 100, 4);
+  expect(arqOpp?.warnings.some((w) => w.includes('Estimado vía MEP'))).toBe(
+    true,
+  );
+
+  // 4. Alerta de WhatsApp etiqueta explícitamente Estimado y pide confirmar tasa en app
+  const msg = formatWhatsappAlertMessage({
+    event: 'crossed_above',
+    opportunity: arqOpp!,
+    nonP2pOpportunity: arqOpp!,
+    tierIndex: 0,
+    nowMs: Date.parse('2026-12-22T10:35:00.000Z'),
+  });
+  expect(msg).toContain('Estimado ~0,9487');
+  expect(msg).toContain('confirmar tasa en app');
 });

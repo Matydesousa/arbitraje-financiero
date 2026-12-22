@@ -796,6 +796,13 @@ function formatSignedArsRounded(value: number): string {
 
 function formatRouteSummaryLine(opp: ArbitrageOpportunity): string {
   const coin = opp.stablecoin ?? 'USDT';
+  if (opp.isEstimated || opp.buyUsdt.isEstimated) {
+    const rateText =
+      opp.buyUsdt.totalAsk > 0
+        ? (1 / opp.buyUsdt.totalAsk).toFixed(4).replace('.', ',')
+        : null;
+    return `${opp.bank.name} → ${opp.buyUsdt.name} (${coin} · Estimado${rateText ? ` ~${rateText}` : ''}) → ${opp.sellUsdt.name} · ${describeOpportunityNetwork(opp)} · confirmar tasa en app`;
+  }
   return `${opp.bank.name} → ${opp.buyUsdt.name} (${coin}) → ${opp.sellUsdt.name} · ${describeOpportunityNetwork(opp)}`;
 }
 
@@ -824,7 +831,9 @@ function formatDroppedRouteLine(
   if (!opp) {
     return `*${label}:* sin vueltas operables`;
   }
-  return `*${label}:* ${formatPct(opp.profitPct)} (${formatSignedArsRounded(opp.netProfitArs)}) · ${opp.bank.name} → ${opp.buyUsdt.name} → ${opp.sellUsdt.name}`;
+  const estSuffix =
+    opp.isEstimated || opp.buyUsdt.isEstimated ? ' (Estimado)' : '';
+  return `*${label}:* ${formatPct(opp.profitPct)} (${formatSignedArsRounded(opp.netProfitArs)}) · ${opp.bank.name} → ${opp.buyUsdt.name} → ${opp.sellUsdt.name}${estSuffix}`;
 }
 
 function parseTimestampMs(iso: string | null | undefined): number | null {

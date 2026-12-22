@@ -522,6 +522,13 @@ function buildRouteWarnings(params: {
       );
     }
   }
+  if (params.buy.isEstimated || sell.isEstimated) {
+    warnings.push(
+      params.buy.estimatedRateNoteEs ??
+        sell.estimatedRateNoteEs ??
+        'Tasa de conversión estimada — confirmar en la app antes de transferir',
+    );
+  }
   if (usdtNet === 0 && usdtAcquiredGross > 0) {
     warnings.push(`El costo de retiro supera los ${stablecoin} adquiridos`);
   }
@@ -789,8 +796,19 @@ export function evaluateSingleArbitrageRoute(params: {
     isUserPlanEligible,
     isP2pRoute,
     isOperable,
+    isEstimated: Boolean(buy.isEstimated || sell.isEstimated),
     warnings,
   };
+}
+
+export function isArqCbuOpportunity(
+  opp: Pick<ArbitrageOpportunity, 'buyUsdt' | 'sellUsdt' | 'stablecoin'>,
+): boolean {
+  return (
+    opp.buyUsdt.slug.toLowerCase() === 'dolarapp' &&
+    opp.sellUsdt.slug.toLowerCase() === 'dolarapp' &&
+    (opp.stablecoin ?? 'USDT') === 'USDC'
+  );
 }
 
 export function computeArbitrageOpportunities(params: {

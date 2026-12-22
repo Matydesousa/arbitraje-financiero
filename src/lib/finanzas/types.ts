@@ -93,6 +93,9 @@ export interface CryptoQuote {
   tierLabelEs?: string | null;
   tierLabelEn?: string | null;
   conditionsEs?: string | null;
+  isEstimated?: boolean;
+  estimatedRateNoteEs?: string | null;
+  estimatedRateNoteEn?: string | null;
 }
 
 export type FeeDataSource =
@@ -183,6 +186,7 @@ export interface ArbitrageOpportunity {
   isUserPlanEligible?: boolean;
   isP2pRoute: boolean;
   isOperable: boolean;
+  isEstimated?: boolean;
   warnings: string[];
 }
 
@@ -199,7 +203,12 @@ export interface ArbitrageFilterOptions {
 }
 
 export type ArbitrageCircuitMode =
-  'classic' | 'direct_crypto' | 'bridge_4step' | 'direct_swap' | 'all';
+  | 'classic'
+  | 'direct_crypto'
+  | 'bridge_4step'
+  | 'direct_swap'
+  | 'arq_cbu'
+  | 'all';
 
 export interface StablecoinSwapQuote {
   ask: number; // USDT paid to buy 1 USDC
@@ -241,6 +250,7 @@ export interface DirectCryptoOpportunity {
   isUserPlanEligible: boolean;
   isP2pRoute: boolean;
   isOperable: boolean;
+  isEstimated?: boolean;
   warnings: string[];
 }
 
@@ -286,6 +296,7 @@ export interface Bridge4StepOpportunity {
   isUserPlanEligible: boolean;
   isP2pRoute: boolean;
   isOperable: boolean;
+  isEstimated?: boolean;
   warnings: string[];
 }
 
@@ -327,6 +338,7 @@ export interface DirectCryptoSwapOpportunity {
   isUserPlanEligible: boolean;
   isP2pRoute: boolean;
   isOperable: boolean;
+  isEstimated?: boolean;
   warnings: string[];
 }
 

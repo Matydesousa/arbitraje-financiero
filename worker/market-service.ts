@@ -37,9 +37,11 @@ import {
   AR_LOCAL_USD_PAY_TYPES,
   BYBIT_AR_LOCAL_ARS_PAYMENTS,
   BYBIT_AR_LOCAL_USD_PAYMENTS,
+  applyArqCbuUsdEstimatedEnrichment,
   applyArqDualStablecoinEnrichment,
   applyBinanceP2pArsSanitization,
   applyLocalArP2pUsdSanitization,
+  extractReferenceMepBid,
   parseBinanceP2pLocalArsPrice,
   parseBinanceP2pLocalUsdPrice,
   parseBybitP2pLocalArsPrice,
@@ -97,7 +99,12 @@ interface StablecoinFeesPair {
   usdcFees: UsdtFeesMap;
 }
 
-const comparadolarCache = new Map<string, CacheEntry<OfficialUsdQuote[]>>();
+interface ComparaDolarBundle {
+  officialUsd: OfficialUsdQuote[];
+  mepBidArs: number | null;
+}
+
+const comparadolarCache = new Map<string, CacheEntry<ComparaDolarBundle>>();
 const comparadolarCryptoCache = new Map<
   string,
   CacheEntry<ComparaDolarCryptoRaw[]>
@@ -762,7 +769,7 @@ export async function getMarketSnapshot(options: {
   ] = await Promise.all([
     fetchWithCache({
       cache: comparadolarCache,
-      key: 'oficial-v3',
+      key: 'oficial-v4',
       ttlMs: QUOTE_TTL_MS,
       forceRefresh,
       nowMs,
@@ -775,7 +782,8 @@ export async function getMarketSnapshot(options: {
           ).catch(() => null),
         ]);
         const cdQuotes = normalizeComparaDolar(rawCd, nowMs, holidays);
-        return mergeOfficialUsdWithBancostodos({
+        const mepBidArs = extractReferenceMepBid(rawCd);
+        const mergedOfficial = mergeOfficialUsdWithBancostodos({
           officialUsd: cdQuotes,
           bancostodos:
             rawBancostodos &&
@@ -786,6 +794,7 @@ export async function getMarketSnapshot(options: {
           nowMs,
           holidays,
         });
+        return { officialUsd: mergedOfficial, mepBidArs };
       },
     }),
     fetchWithCache({
@@ -834,7 +843,8 @@ export async function getMarketSnapshot(options: {
     }),
   ]);
 
-  const officialUsd = comparaResult.data ?? [];
+  const officialUsd = comparaResult.data?.officialUsd ?? [];
+  const mepBidArs = comparaResult.data?.mepBidArs ?? null;
   const comparaDolarUsdt = comparaUsdtResult.data ?? [];
   const comparaDolarUsdc = comparaUsdcResult.data ?? [];
   const directSpot = directSpotResult.data;
@@ -994,7 +1004,6 @@ export async function getMarketSnapshot(options: {
     ]);
 
   const usdtUsd = usdtUsdResult.data ?? [];
-  const usdcUsd = usdcUsdResult.data ?? [];
   const enrichedArs = applyArqDualStablecoinEnrichment({
     usdcArs: usdcArsResult.data ?? [],
     usdtArs: usdtArsResult.data ?? [],
@@ -1004,6 +1013,12 @@ export async function getMarketSnapshot(options: {
   });
   const usdtArs = enrichedArs.usdtArs;
   const usdcArs = enrichedArs.usdcArs;
+  const usdcUsd = applyArqCbuUsdEstimatedEnrichment({
+    usdcUsd: usdcUsdResult.data ?? [],
+    usdcArs,
+    mepBidArs,
+    nowMs,
+  });
 
   const allCached =
     comparaResult.health.status === 'cached' &&

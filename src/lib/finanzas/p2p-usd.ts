@@ -861,3 +861,115 @@ export function applyArqDualStablecoinEnrichment(params: {
     usdtArs: nextUsdtArs,
   };
 }
+
+/**
+ * Extrae el dólar MEP comprador de referencia desde la respuesta cruda de
+ * ComparaDólar `/usd`. Prioriza `fiwind-mep` (validado contra la tasa real de
+ * ARQ) y usa la mediana del resto de cotizaciones MEP vigentes como respaldo.
+ */
+export function extractReferenceMepBid(raw: unknown): number | null {
+  if (!Array.isArray(raw)) return null;
+
+  let fiwindMepBid: number | null = null;
+  const fallbackBids: number[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as {
+      usdType?: unknown;
+      slug?: unknown;
+      bid?: unknown;
+      stale?: unknown;
+    };
+    if (item.usdType !== 'MEP' || item.stale === true) continue;
+    const rawBid = typeof item.bid === 'number' ? item.bid : Number(item.bid);
+    if (!Number.isFinite(rawBid) || rawBid <= 100) continue;
+
+    const slug =
+      typeof item.slug === 'string' ? item.slug.trim().toLowerCase() : '';
+    if (slug === 'fiwind-mep') {
+      fiwindMepBid = rawBid;
+    }
+    fallbackBids.push(rawBid);
+  }
+
+  if (fiwindMepBid !== null) return fiwindMepBid;
+  if (fallbackBids.length === 0) return null;
+  fallbackBids.sort((a, b) => a - b);
+  return fallbackBids[Math.floor(fallbackBids.length / 2)];
+}
+
+/**
+ * Estima la tasa de ingreso por CBU en dólares en ARQ (ex DolarApp) usando el
+ * ratio `MEP compra / ARQ USDC/ARS bid`. Solo inyecta la cotización estimada
+ * cuando no existe ya una cotización real (no estimada) vigente de `dolarapp`
+ * en `usdcUsd`.
+ */
+export function applyArqCbuUsdEstimatedEnrichment(params: {
+  usdcUsd: CryptoQuote[];
+  usdcArs: CryptoQuote[];
+  mepBidArs: number | null;
+  nowMs?: number;
+}): CryptoQuote[] {
+  const { usdcUsd, usdcArs, mepBidArs } = params;
+
+  if (mepBidArs === null || !Number.isFinite(mepBidArs) || mepBidArs <= 100) {
+    return usdcUsd;
+  }
+
+  const arqArs =
+    usdcArs.find(
+      (q) =>
+        q.slug.toLowerCase() === 'dolarapp' &&
+        !q.isStale &&
+        q.hasLiquidity &&
+        q.totalBid > 0,
+    ) ?? null;
+  if (!arqArs) return usdcUsd;
+
+  const existingRealUsd = usdcUsd.find(
+    (q) =>
+      q.slug.toLowerCase() === 'dolarapp' &&
+      !q.isEstimated &&
+      !q.isStale &&
+      q.hasLiquidity &&
+      q.totalAsk > 0,
+  );
+  if (existingRealUsd) return usdcUsd;
+
+  const impliedUsdToUsds = mepBidArs / arqArs.totalBid;
+  const impliedUsdPerUsdc = arqArs.totalBid / mepBidArs;
+  if (
+    !Number.isFinite(impliedUsdPerUsdc) ||
+    impliedUsdPerUsdc < 0.85 ||
+    impliedUsdPerUsdc > 1.35
+  ) {
+    return usdcUsd;
+  }
+
+  const meta = getExchangeMeta('dolarapp');
+  const rateEs = impliedUsdToUsds.toFixed(4).replace('.', ',');
+  const rateEn = impliedUsdToUsds.toFixed(4);
+
+  const estimatedQuote: CryptoQuote = {
+    slug: 'dolarapp',
+    name: meta.name,
+    ask: impliedUsdPerUsdc,
+    totalAsk: impliedUsdPerUsdc,
+    bid: 0,
+    totalBid: 0,
+    time: arqArs.time,
+    ageSeconds: arqArs.ageSeconds,
+    isStale: arqArs.isStale,
+    isAging: arqArs.isAging,
+    hasLiquidity: true,
+    usdDepositMethod: 'cbu_ar',
+    arsWithdrawMethod: 'cvu_cbu',
+    url: arqArs.url ?? meta.url,
+    isEstimated: true,
+    estimatedRateNoteEs: `Estimado vía MEP (~1 USD = ${rateEs} USDs) — confirmar en app ARQ antes de transferir`,
+    estimatedRateNoteEn: `Estimated via MEP (~1 USD = ${rateEn} USDs) — confirm in ARQ app before transferring`,
+  };
+
+  return upsertArqQuote(usdcUsd, estimatedQuote);
+}
